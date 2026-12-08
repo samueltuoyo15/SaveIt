@@ -1,5 +1,5 @@
 # ---- build ----
-FROM golang:1.24-alpine AS build
+FROM docker.io/library/golang:1.24-alpine AS build
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
@@ -9,7 +9,7 @@ RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/app ./cmd/server/
 # ---- runtime ----
 # Base on the official bgutil Deno image so both Deno (for yt-dlp's YouTube JS
 # challenges) and the bgutil PO token server (in /app) are pre-cached.
-FROM brainicism/bgutil-ytdlp-pot-provider:2.0.2-deno
+FROM docker.io/brainicism/bgutil-ytdlp-pot-provider:2.0.2-deno
 USER root
 
 # ffmpeg: merging video+audio. python3: runs the yt-dlp zipapp.
