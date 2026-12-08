@@ -19,7 +19,8 @@ We use DataImpulse residential proxies, which bill per GB of traffic.
 - **File downloads**: routed through the proxy only when
   `YTDLP_PROXY_DOWNLOADS=true`. Production has this on because YouTube also
   blocks direct media downloads from our IP.
-- **gallery-dl**: uses the same proxy env vars for both lookup and download.
+- **gallery-dl**: tries direct first (8 second budget for lookups) and falls back
+  to the configured proxy only if direct fails, for both lookup and download.
 - Proxy URL comes from `DATAIMPULSE_PROXY_URL`, falling back to
   `YTDLP_PROXY_URL`.
 

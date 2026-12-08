@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"Saveit/utils"
 )
@@ -60,34 +61,57 @@ func cookieArgs() []string {
 
 func commonArgs() []string {
 	args := []string{"--no-skip", "--no-part"}
-	args = append(args, proxyArgs()...)
 	args = append(args, cookieArgs()...)
 	return args
 }
 
-// FetchPhotos queries gallery-dl for image items in a post.
-func FetchPhotos(ctx context.Context, mediaURL string) (*GalleryInfo, error) {
-	cmdArgs := append([]string{"-j"}, commonArgs()...)
-	cmdArgs = append(cmdArgs, "--", mediaURL)
-
-	cmd := exec.CommandContext(ctx, "gallery-dl", cmdArgs...)
+// runGalleryDL is replaceable in tests so we can verify direct-first and proxy fallback.
+var runGalleryDL = func(ctx context.Context, args []string) ([]byte, string, error) {
+	cmd := exec.CommandContext(ctx, "gallery-dl", args...)
 	utils.KillGroup(cmd)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
+	err := cmd.Run()
+	return stdout.Bytes(), strings.TrimSpace(stderr.String()), err
+}
 
-	if err := cmd.Run(); err != nil {
+// FetchPhotos queries gallery-dl for image items in a post, trying direct
+// first and falling back to the configured proxy only on failure.
+func FetchPhotos(ctx context.Context, mediaURL string) (*GalleryInfo, error) {
+	baseArgs := append([]string{"-j"}, commonArgs()...)
+
+	tryFetch := func(callCtx context.Context, proxy []string) (*GalleryInfo, error) {
+		args := append(append([]string{}, baseArgs...), proxy...)
+		args = append(args, "--", mediaURL)
+		stdout, stderr, err := runGalleryDL(callCtx, args)
+		if err != nil {
+			if callCtx.Err() != nil {
+				return nil, errors.New("timed out fetching photo info")
+			}
+			if stderr == "" {
+				stderr = "no photos found at this link"
+			}
+			return nil, errors.New(cleanGalleryError(stderr))
+		}
+		return parseJSON(stdout, mediaURL)
+	}
+
+	proxy := proxyArgs()
+	if len(proxy) > 0 {
+		directCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
+		info, err := tryFetch(directCtx, nil)
+		cancel()
+		if err == nil {
+			return info, nil
+		}
 		if ctx.Err() != nil {
 			return nil, errors.New("timed out fetching photo info")
 		}
-		errMsg := strings.TrimSpace(stderr.String())
-		if errMsg == "" {
-			errMsg = "no photos found at this link"
-		}
-		return nil, errors.New(cleanGalleryError(errMsg))
+		log.Printf("[gallery-dl] direct info fetch failed (%v), falling back to proxy", err)
+		return tryFetch(ctx, proxy)
 	}
-
-	return parseJSON(stdout.Bytes(), mediaURL)
+	return tryFetch(ctx, nil)
 }
 
 func parseJSON(data []byte, mediaURL string) (*GalleryInfo, error) {
@@ -98,6 +122,7 @@ func parseJSON(data []byte, mediaURL string) (*GalleryInfo, error) {
 
 	info := &GalleryInfo{URL: mediaURL}
 	idx := 1
+	var extractorErr string
 
 	for _, item := range raw {
 		if len(item) < 2 {
@@ -105,6 +130,16 @@ func parseJSON(data []byte, mediaURL string) (*GalleryInfo, error) {
 		}
 		code, ok := item[0].(float64)
 		if !ok {
+			continue
+		}
+
+		// Message type -1 carries extractor errors even when exit status is 0.
+		if int(code) == -1 {
+			if meta, ok := item[1].(map[string]any); ok {
+				if msg, ok := meta["message"].(string); ok && msg != "" {
+					extractorErr = msg
+				}
+			}
 			continue
 		}
 
@@ -184,6 +219,9 @@ func parseJSON(data []byte, mediaURL string) (*GalleryInfo, error) {
 	}
 
 	if len(info.Photos) == 0 {
+		if extractorErr != "" {
+			return nil, errors.New(cleanGalleryError(extractorErr))
+		}
 		return nil, errors.New("no photos found at this link")
 	}
 
@@ -194,70 +232,60 @@ func parseJSON(data []byte, mediaURL string) (*GalleryInfo, error) {
 	return info, nil
 }
 
+func downloadMedia(ctx context.Context, mediaURL, destDir string, extraArgs ...string) ([]string, error) {
+	tryDownload := func(proxy []string) ([]string, error) {
+		_ = os.RemoveAll(destDir)
+		if err := os.MkdirAll(destDir, 0o755); err != nil {
+			return nil, err
+		}
+
+		args := append([]string{"--directory", destDir, "--no-mtime"}, extraArgs...)
+		args = append(args, commonArgs()...)
+		args = append(args, proxy...)
+		args = append(args, "--", mediaURL)
+
+		_, stderr, err := runGalleryDL(ctx, args)
+		if err != nil {
+			log.Printf("[gallery-dl] download failed: %s", stderr)
+			return nil, errors.New(cleanGalleryError(stderr))
+		}
+
+		var files []string
+		_ = filepath.Walk(destDir, func(path string, fi os.FileInfo, walkErr error) error {
+			if walkErr == nil && !fi.IsDir() && fi.Size() > 0 {
+				files = append(files, path)
+			}
+			return nil
+		})
+		if len(files) == 0 {
+			return nil, errors.New("failed to save photos")
+		}
+		return files, nil
+	}
+
+	files, err := tryDownload(nil)
+	if err == nil {
+		return files, nil
+	}
+	if proxy := proxyArgs(); len(proxy) > 0 && ctx.Err() == nil {
+		log.Printf("[gallery-dl] direct download failed (%v), falling back to proxy", err)
+		return tryDownload(proxy)
+	}
+	return nil, err
+}
+
 // DownloadAll fetches all gallery photos to destDir.
 func DownloadAll(ctx context.Context, mediaURL, destDir string) ([]string, error) {
-	if err := os.MkdirAll(destDir, 0755); err != nil {
-		return nil, err
-	}
-
-	cmdArgs := append([]string{"--directory", destDir, "--no-mtime"}, commonArgs()...)
-	cmdArgs = append(cmdArgs, "--", mediaURL)
-
-	cmd := exec.CommandContext(ctx, "gallery-dl", cmdArgs...)
-	utils.KillGroup(cmd)
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-
-	if err := cmd.Run(); err != nil {
-		log.Printf("[gallery-dl] download failed: %s", stderr.String())
-		return nil, errors.New(cleanGalleryError(stderr.String()))
-	}
-
-	var files []string
-	_ = filepath.Walk(destDir, func(path string, fi os.FileInfo, err error) error {
-		if err == nil && !fi.IsDir() && fi.Size() > 0 {
-			files = append(files, path)
-		}
-		return nil
-	})
-
-	if len(files) == 0 {
-		return nil, errors.New("failed to save photos")
-	}
-	return files, nil
+	return downloadMedia(ctx, mediaURL, destDir)
 }
 
 // DownloadSingle fetches a specific photo by index (1-based) to destDir.
 func DownloadSingle(ctx context.Context, mediaURL string, index int, destDir string) (string, error) {
-	if err := os.MkdirAll(destDir, 0755); err != nil {
+	files, err := downloadMedia(ctx, mediaURL, destDir, "--range", fmt.Sprintf("%d", index))
+	if err != nil {
 		return "", err
 	}
-
-	cmdArgs := append([]string{"--directory", destDir, "--no-mtime", "--range", fmt.Sprintf("%d", index)}, commonArgs()...)
-	cmdArgs = append(cmdArgs, "--", mediaURL)
-
-	cmd := exec.CommandContext(ctx, "gallery-dl", cmdArgs...)
-	utils.KillGroup(cmd)
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-
-	if err := cmd.Run(); err != nil {
-		log.Printf("[gallery-dl] single download failed: %s", stderr.String())
-		return "", errors.New(cleanGalleryError(stderr.String()))
-	}
-
-	var found string
-	_ = filepath.Walk(destDir, func(path string, fi os.FileInfo, err error) error {
-		if err == nil && !fi.IsDir() && fi.Size() > 0 && found == "" {
-			found = path
-		}
-		return nil
-	})
-
-	if found == "" {
-		return "", errors.New("failed to save photo")
-	}
-	return found, nil
+	return files[0], nil
 }
 
 // CreateZip compresses files into a target zip archive.

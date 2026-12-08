@@ -1,8 +1,11 @@
 package gallerydl
 
 import (
+	"context"
+	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 )
 
@@ -55,5 +58,70 @@ func TestCreateZip(t *testing.T) {
 	fi, err := os.Stat(zipOut)
 	if err != nil || fi.Size() == 0 {
 		t.Fatalf("zip file not created or empty: %v", err)
+	}
+}
+
+func TestFetchPhotosDirectFirstAndFallback(t *testing.T) {
+	t.Setenv("DATAIMPULSE_PROXY_URL", "http://user:pass@proxy.local:823")
+	orig := runGalleryDL
+	t.Cleanup(func() { runGalleryDL = orig })
+
+	okJSON := []byte(`[[3, "https://pbs.twimg.com/media/p1.jpg", {"extension": "jpg"}]]`)
+	errJSON := []byte(`[[-1, {"error": "HttpError", "message": "403 Forbidden"}]]`)
+
+	var calls [][]string
+	runGalleryDL = func(_ context.Context, args []string) ([]byte, string, error) {
+		calls = append(calls, args)
+		return okJSON, "", nil
+	}
+
+	info, err := FetchPhotos(context.Background(), "https://x.com/test/status/1")
+	if err != nil {
+		t.Fatalf("FetchPhotos direct failed: %v", err)
+	}
+	if len(calls) != 1 || slices.Contains(calls[0], "--proxy") || len(info.Photos) != 1 {
+		t.Fatalf("expected 1 direct call without --proxy, got calls=%v", calls)
+	}
+
+	calls = nil
+	runGalleryDL = func(_ context.Context, args []string) ([]byte, string, error) {
+		calls = append(calls, args)
+		if !slices.Contains(args, "--proxy") {
+			return errJSON, "", nil
+		}
+		return okJSON, "", nil
+	}
+
+	info, err = FetchPhotos(context.Background(), "https://x.com/test/status/2")
+	if err != nil {
+		t.Fatalf("FetchPhotos fallback failed: %v", err)
+	}
+	if len(calls) != 2 || slices.Contains(calls[0], "--proxy") || !slices.Contains(calls[1], "--proxy") || len(info.Photos) != 1 {
+		t.Fatalf("expected direct then proxy fallback, got calls=%v", calls)
+	}
+}
+
+func TestDownloadDirectFirstAndFallback(t *testing.T) {
+	t.Setenv("DATAIMPULSE_PROXY_URL", "http://user:pass@proxy.local:823")
+	orig := runGalleryDL
+	t.Cleanup(func() { runGalleryDL = orig })
+
+	dest := filepath.Join(t.TempDir(), "photos")
+	var calls [][]string
+	runGalleryDL = func(_ context.Context, args []string) ([]byte, string, error) {
+		calls = append(calls, args)
+		if !slices.Contains(args, "--proxy") {
+			return nil, "403 Forbidden", errors.New("exit 1")
+		}
+		_ = os.WriteFile(filepath.Join(dest, "img1.jpg"), []byte("ok"), 0o644)
+		return nil, "", nil
+	}
+
+	files, err := DownloadAll(context.Background(), "https://x.com/test/status/3", dest)
+	if err != nil {
+		t.Fatalf("DownloadAll fallback failed: %v", err)
+	}
+	if len(calls) != 2 || slices.Contains(calls[0], "--proxy") || !slices.Contains(calls[1], "--proxy") || len(files) != 1 {
+		t.Fatalf("expected direct then proxy fallback with 1 file, got calls=%v files=%v", calls, files)
 	}
 }
