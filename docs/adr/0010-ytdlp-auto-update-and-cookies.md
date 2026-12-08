@@ -20,6 +20,11 @@ YouTube also asks datacenter IPs to "Sign in to confirm you're not a bot".
 - Optional cookies from a throwaway account via `YTDLP_COOKIES_B64` (base64 of
   cookies.txt) or `YTDLP_COOKIES_FILE`. They are copied to a private writable
   file because yt-dlp rewrites cookies.
+- Always export cookies from a fresh Incognito/Private window (log into the
+  throwaway account, visit `youtube.com/robots.txt`, export Netscape
+  `cookies.txt`, then close the window without logging out). Switching accounts
+  in a normal browser profile rotates cookies and leaks your main Gmail session
+  into the export.
 
 ## Consequences
 

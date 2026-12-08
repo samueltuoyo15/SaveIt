@@ -16,6 +16,7 @@ someone (including future you) might want to undo.
 | 0008 | [Supported platforms and error copy](0008-supported-platforms-and-error-copy.md) | Accepted |
 | 0009 | [Monitoring with Pxxl only, no status page](0009-monitoring-with-pxxl-only.md) | Accepted |
 | 0010 | [yt-dlp auto-update and YouTube cookies](0010-ytdlp-auto-update-and-cookies.md) | Accepted |
+| 0011 | [Lightweight Redis download stats](0011-redis-download-stats.md)    | Accepted |
 
 ## Template
 
