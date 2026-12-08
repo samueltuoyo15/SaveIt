@@ -1,4 +1,4 @@
-# SaveIt: Universal Video, Audio & Photo Downloader
+# SaveIt: Reliable Video, Audio & Photo Downloader
 
 <img src="/public/demo.gif" alt="SaveIt. Demo">
 
