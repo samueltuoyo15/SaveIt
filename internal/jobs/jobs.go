@@ -47,6 +47,7 @@ type Config struct {
 	TTL           time.Duration // how long finished files are kept for re-download
 	AbandonAfter  time.Duration // cancel unfinished jobs nobody is polling
 	MaxDiskBytes  int64         // soft cap on total finished files kept on disk (0 = unlimited)
+	OnComplete    func(mediaURL, format string, size int64)
 }
 
 type Job struct {
@@ -262,6 +263,10 @@ func (m *Manager) run(ctx context.Context, j *Job) {
 	j.seen = j.finished
 	j.mu.Unlock()
 
+	if m.cfg.OnComplete != nil {
+		m.cfg.OnComplete(j.url, j.format, st.Size())
+	}
+
 	m.evictIfOverLimit(j.ID)
 }
 
@@ -270,7 +275,32 @@ func (m *Manager) download(ctx context.Context, j *Job, prefix string) (string, 
 		return m.downloadPhoto(ctx, j, prefix)
 	}
 
-	args := ytdlp.DownloadArgs(j.url, j.format, prefix+".%(ext)s")
+	proxyEnabled := ytdlp.ProxyDownloadsEnabled()
+	if proxyEnabled && ytdlp.IsYouTubeURL(j.url) {
+		return m.runYTDLP(ctx, j, prefix, true)
+	}
+
+	path, err := m.runYTDLP(ctx, j, prefix, false)
+	if err == nil || !proxyEnabled || ctx.Err() != nil {
+		return path, err
+	}
+
+	log.Printf("[jobs] %s direct download failed (%v), retrying via proxy", j.ID, err)
+	cleanup(prefix)
+	j.mu.Lock()
+	j.phase = "downloading"
+	j.part = 0
+	j.dl = 0
+	j.total = 0
+	j.speed = 0
+	j.eta = 0
+	j.mu.Unlock()
+
+	return m.runYTDLP(ctx, j, prefix, true)
+}
+
+func (m *Manager) runYTDLP(ctx context.Context, j *Job, prefix string, useProxy bool) (string, error) {
+	args := ytdlp.DownloadArgs(j.url, j.format, prefix+".%(ext)s", useProxy)
 	cmd := exec.CommandContext(ctx, "yt-dlp", args...)
 	killGroup(cmd)
 	cmd.WaitDelay = 5 * time.Second

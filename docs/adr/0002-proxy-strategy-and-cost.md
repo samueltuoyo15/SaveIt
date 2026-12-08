@@ -16,9 +16,10 @@ We use DataImpulse residential proxies, which bill per GB of traffic.
 - **Info lookups (`/api/info`)**: try direct first with an 8 second budget,
   fall back to the proxy only if direct fails (`ytdlp.FetchInfo`). Lookups are
   small JSON, so this costs very little.
-- **File downloads**: routed through the proxy only when
-  `YTDLP_PROXY_DOWNLOADS=true`. Production has this on because YouTube also
-  blocks direct media downloads from our IP.
+- **File downloads**: when `YTDLP_PROXY_DOWNLOADS=true`, YouTube URLs go
+  straight through the proxy (since datacenter IPs are blocked on YouTube).
+  All other platforms (TikTok, Instagram, Facebook, Twitter/X, etc.) try direct
+  first and fall back to the proxy only if direct fails (`internal/jobs`).
 - **gallery-dl**: tries direct first (8 second budget for lookups) and falls back
   to the configured proxy only if direct fails, for both lookup and download.
 - Proxy URL comes from `DATAIMPULSE_PROXY_URL`, falling back to

@@ -3,6 +3,8 @@ package cache
 import (
 	"context"
 	"log"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/redis/go-redis/v9"
@@ -46,4 +48,88 @@ func (c *Cache) Set(key string, data []byte, ttl time.Duration) {
 
 func (c *Cache) Close() error {
 	return c.rdb.Close()
+}
+
+// Stats holds aggregate download metrics stored in Redis.
+type Stats struct {
+	TotalDownloads  int64            `json:"total_downloads"`
+	TotalBytes      int64            `json:"total_bytes"`
+	ByPlatform      map[string]int64 `json:"by_platform"`
+	BytesByPlatform map[string]int64 `json:"bytes_by_platform"`
+	ByKind          map[string]int64 `json:"by_kind"`
+	Daily           map[string]int64 `json:"daily"`
+}
+
+const (
+	statsTotalsKey        = "saveit:stats:totals"
+	statsPlatformsKey     = "saveit:stats:platforms"
+	statsPlatformBytesKey = "saveit:stats:platform_bytes"
+	statsKindsKey         = "saveit:stats:kinds"
+	statsDailyKey         = "saveit:stats:daily"
+)
+
+// RecordDownload increments aggregate Redis counters for a completed download.
+// Errors are ignored so stats never disrupt downloads.
+func (c *Cache) RecordDownload(platform, kind string, size int64) {
+	if c == nil || c.rdb == nil {
+		return
+	}
+	platform = strings.ToLower(strings.TrimSpace(platform))
+	if platform == "" {
+		platform = "other"
+	}
+	if kind == "" {
+		kind = "video"
+	}
+	day := time.Now().UTC().Format("2006-01-02")
+
+	ctx, cancel := context.WithTimeout(c.ctx, 2*time.Second)
+	defer cancel()
+
+	pipe := c.rdb.Pipeline()
+	pipe.HIncrBy(ctx, statsTotalsKey, "downloads", 1)
+	if size > 0 {
+		pipe.HIncrBy(ctx, statsTotalsKey, "bytes", size)
+		pipe.HIncrBy(ctx, statsPlatformBytesKey, platform, size)
+	}
+	pipe.HIncrBy(ctx, statsPlatformsKey, platform, 1)
+	pipe.HIncrBy(ctx, statsKindsKey, kind, 1)
+	pipe.HIncrBy(ctx, statsDailyKey, day, 1)
+	_, _ = pipe.Exec(ctx)
+}
+
+// GetStats returns aggregate download metrics from Redis.
+func (c *Cache) GetStats() (*Stats, error) {
+	ctx, cancel := context.WithTimeout(c.ctx, 3*time.Second)
+	defer cancel()
+
+	pipe := c.rdb.Pipeline()
+	totalsCmd := pipe.HGetAll(ctx, statsTotalsKey)
+	platCmd := pipe.HGetAll(ctx, statsPlatformsKey)
+	platBytesCmd := pipe.HGetAll(ctx, statsPlatformBytesKey)
+	kindsCmd := pipe.HGetAll(ctx, statsKindsKey)
+	dailyCmd := pipe.HGetAll(ctx, statsDailyKey)
+	if _, err := pipe.Exec(ctx); err != nil {
+		return nil, err
+	}
+
+	totals := parseIntMap(totalsCmd.Val())
+	return &Stats{
+		TotalDownloads:  totals["downloads"],
+		TotalBytes:      totals["bytes"],
+		ByPlatform:      parseIntMap(platCmd.Val()),
+		BytesByPlatform: parseIntMap(platBytesCmd.Val()),
+		ByKind:          parseIntMap(kindsCmd.Val()),
+		Daily:           parseIntMap(dailyCmd.Val()),
+	}, nil
+}
+
+func parseIntMap(m map[string]string) map[string]int64 {
+	out := make(map[string]int64, len(m))
+	for k, v := range m {
+		if n, err := strconv.ParseInt(v, 10, 64); err == nil {
+			out[k] = n
+		}
+	}
+	return out
 }

@@ -47,6 +47,9 @@ func main() {
 		TTL:           time.Duration(envInt("DOWNLOAD_TTL_MIN", 10)) * time.Minute,
 		AbandonAfter:  2 * time.Minute,
 		MaxDiskBytes:  int64(envInt("DOWNLOAD_MAX_DISK_MB", 512)) << 20,
+		OnComplete: func(mediaURL, format string, size int64) {
+			go redisCache.RecordDownload(utils.PlatformName(mediaURL), downloadKind(format), size)
+		},
 	})
 	if err != nil {
 		log.Fatalf("download dir setup failed: %v", err)
@@ -81,6 +84,7 @@ func main() {
 		_, _ = w.Write([]byte(`{"status":"ok"}`))
 	})
 	mux.HandleFunc("/api/info", h.VideoInfo)
+	mux.HandleFunc("/api/stats", h.Stats)
 	mux.HandleFunc("/api/download", h.StartDownload)
 	mux.HandleFunc("/api/download/status", h.DownloadStatus)
 	mux.HandleFunc("/api/download/cancel", h.CancelDownload)
@@ -115,6 +119,17 @@ func envInt(key string, def int) int {
 		return v
 	}
 	return def
+}
+
+func downloadKind(format string) string {
+	f := strings.ToLower(format)
+	if strings.HasPrefix(f, "photo-") {
+		return "photos"
+	}
+	if !strings.Contains(f, "+") && (strings.Contains(f, "audio") || f == "139" || f == "140" || f == "141" || f == "249" || f == "250" || f == "251") {
+		return "audio"
+	}
+	return "video"
 }
 
 // Each yt-dlp process (plus the Deno helper it runs for YouTube) peaks around

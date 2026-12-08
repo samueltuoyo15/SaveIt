@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"log"
+	"net/url"
 	"os"
 	"os/exec"
 	"regexp"
@@ -54,11 +55,22 @@ func proxyArgs() []string {
 	return nil
 }
 
-func downloadProxyArgs() []string {
-	if strings.ToLower(strings.TrimSpace(os.Getenv("YTDLP_PROXY_DOWNLOADS"))) == "true" {
-		return proxyArgs()
+// ProxyDownloadsEnabled reports whether proxied downloads are enabled and a
+// proxy URL is configured.
+func ProxyDownloadsEnabled() bool {
+	return strings.ToLower(strings.TrimSpace(os.Getenv("YTDLP_PROXY_DOWNLOADS"))) == "true" && len(proxyArgs()) > 0
+}
+
+// IsYouTubeURL reports whether rawURL points to YouTube (which blocks
+// datacenter IPs on media downloads).
+func IsYouTubeURL(rawURL string) bool {
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return false
 	}
-	return nil
+	host := strings.ToLower(u.Hostname())
+	return host == "youtube.com" || strings.HasSuffix(host, ".youtube.com") ||
+		host == "youtu.be" || strings.HasSuffix(host, ".youtu.be")
 }
 
 func fetchInfoArgs() []string {
@@ -103,7 +115,7 @@ func FetchInfo(ctx context.Context, videoURL string) ([]byte, error) {
 }
 
 // DownloadArgs builds the yt-dlp arguments for a background download job.
-func DownloadArgs(videoURL, formatID, outTemplate string) []string {
+func DownloadArgs(videoURL, formatID, outTemplate string, useProxy bool) []string {
 	args := []string{
 		"-f", formatID,
 		"--concurrent-fragments", concurrentFragments(),
@@ -121,7 +133,9 @@ func DownloadArgs(videoURL, formatID, outTemplate string) []string {
 		args = append(args, "--merge-output-format", "mp4")
 	}
 	args = append(args, commonArgs()...)
-	args = append(args, downloadProxyArgs()...)
+	if useProxy {
+		args = append(args, proxyArgs()...)
+	}
 	return append(args, "--", videoURL)
 }
 
