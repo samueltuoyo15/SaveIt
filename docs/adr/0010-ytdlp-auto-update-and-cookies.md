@@ -1,46 +1,45 @@
-# 0010. yt-dlp auto-update and YouTube cookies
+# 0010. yt-dlp auto-update, JS challenges, and PO tokens
 
-- Status: Accepted
+- Status: Accepted (updated 2026-12-08)
 - Date: 2026-11-06
 
 ## Context
 
 YouTube changes its player often. Older yt-dlp versions start failing with
-HTTP 403 within days, so a version pinned at build time is not enough.
-YouTube also asks datacenter IPs to "Sign in to confirm you're not a bot".
+HTTP 403 within days, so a version pinned at build time is not enough. YouTube
+also requires solving JavaScript player challenges (EJS) and Proof-of-Origin
+(PO) tokens for web clients, and blocks anonymous datacenter IPs.
 
-Routing YouTube video downloads through residential proxies (DataImpulse)
-became too expensive for a side project: YouTube accounted for 73.7% of total
-proxy bandwidth (1.08 GB out of 1.43 GB in one week), and DataImpulse enforces
-a $50 minimum top-up after the initial $5 intro pack. Using throwaway YouTube
-cookies lets YouTube downloads run directly without paying per GB of video
-bytes.
+Testing cookie-based bypasses on datacenter IPs (with and without
+`bgutil-ytdlp-pot-provider` and `--remote-components ejs:github`) showed two
+limitations:
+1. Logged-in YouTube sessions on test accounts were placed into YouTube's
+   SABR-only experiment, causing yt-dlp to see "Only images are available for
+   download" and fail with "Requested format is not available".
+2. Anonymous requests with PO tokens still triggered "Sign in to confirm you're
+   not a bot" on datacenter IPs.
 
 ## Decision
 
 - The Dockerfile installs the latest yt-dlp at build time, and the server runs
   `yt-dlp -U` at startup and every 12 hours (`YTDLP_AUTO_UPDATE`, default on).
-- Deno is installed because yt-dlp needs a JS runtime for YouTube's player
-  challenges. Without it YouTube returns 403s or hides formats.
+- The runtime image is based on `bgutil-ytdlp-pot-provider` (Deno flavor), which
+  provides Deno for yt-dlp's JS challenges and a local PO token HTTP server
+  supervised by `ytdlp.StartPOTServer()` on `127.0.0.1:4416`.
+- `ytdlp.commonArgs()` passes `--remote-components ejs:github` so the standalone
+  yt-dlp zipapp can fetch EJS challenge solver scripts when needed.
 - No `--user-agent` override: yt-dlp picks the right one per YouTube client,
   and a stale fixed string looks like a bot.
-- Optional cookies from a throwaway account via `YTDLP_COOKIES_B64` (base64 of
-  cookies.txt) or `YTDLP_COOKIES_FILE`. They are copied to a private writable
-  file because yt-dlp rewrites cookies.
-- Always export cookies from a fresh Incognito/Private window (log into the
-  throwaway account, visit `youtube.com/robots.txt`, export Netscape
-  `cookies.txt`, then close the window without logging out). Switching accounts
-  in a normal browser profile rotates cookies and leaks your main Gmail session
-  into the export.
+- Production runs without `YTDLP_COOKIES_B64` (left unset to avoid SABR-only
+  format stripping) and relies on `YTDLP_PROXY_URL` + `YTDLP_PROXY_DOWNLOADS=true`
+  for YouTube alongside the local PO token server.
+- Optional cookie support (`YTDLP_COOKIES_B64` / `YTDLP_COOKIES_FILE`) remains
+  in `internal/ytdlp/cookies.go` if needed in the future.
 
 ## Consequences
 
-- Fixes for YouTube breakage arrive without a redeploy.
-- An upstream yt-dlp regression also arrives without a redeploy. If downloads
-  suddenly break everywhere, set `YTDLP_AUTO_UPDATE=false` and redeploy to pin
-  the build-time version.
-- Cuts residential proxy spend dramatically by keeping heavy YouTube media
-  downloads direct (`YTDLP_PROXY_DOWNLOADS=false`).
-- Throwaway cookies can eventually expire or get rate-limited; if YouTube
-  starts failing again, re-export fresh cookies from an Incognito window or
-  temporarily re-enable `YTDLP_PROXY_DOWNLOADS=true`.
+- Fixes for YouTube breakage arrive without a redeploy (unless `YTDLP_AUTO_UPDATE=false`).
+- Running `bgutil` alongside the static ISP proxy mints valid PO tokens to help
+  prevent YouTube throttling on the proxy IP.
+- Container memory should be at least 1.5 GB (with `DENO_V8_FLAGS` capped) to
+  accommodate `bgutil`, Deno, and concurrent `yt-dlp` workers cleanly.
