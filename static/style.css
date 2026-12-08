@@ -944,11 +944,26 @@ body {
 .site-footer {
   width: 100%;
   max-width: 1040px;
-  padding: 24px 20px 48px;
+  padding: 8px 20px 44px;
   display: flex;
   justify-content: center;
   align-items: center;
   margin-top: auto;
+}
+
+.footer-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  text-decoration: none;
+  font-size: 0.84rem;
+  font-weight: 500;
+  transition: color 0.2s ease;
+}
+
+.footer-link:hover {
+  color: #ffffff;
 }
 
 /* Support link: ghost link with heartbeat icon */
