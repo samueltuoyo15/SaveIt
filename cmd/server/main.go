@@ -62,8 +62,8 @@ func main() {
 	h := handlers.New(redisCache, jobManager, maxInfo)
 	mux := http.NewServeMux()
 
-	mux.Handle("/static/", http.StripPrefix("/static/", http.FileServer(http.Dir("static"))))
-	mux.Handle("/public/", http.StripPrefix("/public/", http.FileServer(http.Dir("public"))))
+	mux.Handle("/static/", withCacheControl("public, max-age=604800", http.StripPrefix("/static/", http.FileServer(http.Dir("static")))))
+	mux.Handle("/public/", withCacheControl("public, max-age=604800", http.StripPrefix("/public/", http.FileServer(http.Dir("public")))))
 	mux.HandleFunc("/sitemap.xml", func(w http.ResponseWriter, r *http.Request) {
 		http.ServeFile(w, r, "public/sitemap.xml")
 	})
@@ -191,6 +191,13 @@ func memoryLimitMB() int64 {
 		return v / (1 << 20)
 	}
 	return 0
+}
+
+func withCacheControl(header string, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", header)
+		next.ServeHTTP(w, r)
+	})
 }
 
 type statusWriter struct {
