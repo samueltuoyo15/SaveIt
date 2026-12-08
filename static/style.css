@@ -942,7 +942,26 @@ body {
   white-space: nowrap;
 }
 
-/* Supporters Section */
+/* Supporters & Goal Section */
+.goal-section {
+  width: 100%;
+  max-width: 720px;
+  padding: 0 20px 24px;
+  display: flex;
+  justify-content: center;
+}
+
+.goal-frame {
+  width: 100%;
+  max-width: 440px;
+  height: 260px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  overflow: hidden;
+  background: #0d0d0f;
+  display: block;
+}
+
 .supporters-section {
   width: 100%;
   max-width: 720px;
