@@ -153,7 +153,8 @@ func isNoVideoError(err error) bool {
 }
 
 func isPinnedSample(rawURL string) bool {
-	return rawURL == "https://www.youtube.com/watch?v=jNQXAC9IVRw"
+	return rawURL == "https://www.youtube.com/watch?v=aqz-KE-bpKQ" ||
+		rawURL == "https://www.youtube.com/watch?v=jNQXAC9IVRw"
 }
 
 type infoError string
