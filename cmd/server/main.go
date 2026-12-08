@@ -85,6 +85,7 @@ func main() {
 	})
 	mux.HandleFunc("/api/info", h.VideoInfo)
 	mux.HandleFunc("/api/stats", h.Stats)
+	mux.HandleFunc("/api/supporters", h.Supporters)
 	mux.HandleFunc("/api/download", h.StartDownload)
 	mux.HandleFunc("/api/download/status", h.DownloadStatus)
 	mux.HandleFunc("/api/download/cancel", h.CancelDownload)

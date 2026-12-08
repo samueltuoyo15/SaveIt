@@ -20,7 +20,7 @@
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap"
         rel="stylesheet" />
     <link rel="icon" type="image/png" href="/static/animate5.png" />
-    <link rel="stylesheet" href="/static/style.css?v=3" />
+    <link rel="stylesheet" href="/static/style.css?v=4" />
     <style>
         .input-inner {
             display: flex;
@@ -226,6 +226,11 @@
             </div>
         </div>
     </div>
+
+    <section class="supporters-section" id="supporters-section" hidden>
+        <h2 class="supporters-heading">Supported by</h2>
+        <div class="supporters-list" id="supporters-list"></div>
+    </section>
 
     <footer class="site-footer">
         <button type="button" class="tip-pill-btn tip-trigger" aria-label="Support SaveIt">
@@ -732,6 +737,37 @@
                     next.className = 'rotator-word next';
                 }, 500);
             }, 2600);
+        })();
+
+        // Load public Myhappr supporters silently below the fold
+        (async function loadSupporters() {
+            const section = document.getElementById('supporters-section');
+            const list = document.getElementById('supporters-list');
+            if (!section || !list) return;
+            try {
+                const res = await fetch('/api/supporters');
+                if (!res.ok) return;
+                const payload = await res.json();
+                const items = (payload && payload.data && payload.data.items) || [];
+                if (!items.length) return;
+
+                list.innerHTML = items.map(item => {
+                    const name = item.is_anonymous || !item.supporter_name ? 'Anonymous' : item.supporter_name;
+                    const smiles = Number(item.smile_count) || 0;
+                    const smilesLabel = smiles > 0 ? `${smiles} ${smiles === 1 ? 'smile' : 'smiles'}` : '';
+                    const msg = (item.message || '').trim();
+                    return `<article class="supporter-card">
+                        <div class="supporter-head">
+                            <span class="supporter-name">${escHtml(name)}</span>
+                            ${smilesLabel ? `<span class="supporter-smiles">${escHtml(smilesLabel)}</span>` : ''}
+                        </div>
+                        ${msg ? `<p class="supporter-msg">${escHtml(msg)}</p>` : ''}
+                    </article>`;
+                }).join('');
+                section.hidden = false;
+            } catch (_) {
+                // Keep hidden on error
+            }
         })();
 
     </script>

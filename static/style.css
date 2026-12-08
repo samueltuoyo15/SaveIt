@@ -942,6 +942,70 @@ body {
   white-space: nowrap;
 }
 
+/* Supporters Section */
+.supporters-section {
+  width: 100%;
+  max-width: 720px;
+  padding: 0 20px 32px;
+}
+
+.supporters-section[hidden] {
+  display: none;
+}
+
+.supporters-heading {
+  font-size: 1.05rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: var(--text);
+  margin-bottom: 14px;
+  text-align: left;
+}
+
+.supporters-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 12px;
+}
+
+.supporter-card {
+  background: #0d0d0f;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 16px 18px;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.supporter-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.supporter-name {
+  font-size: 0.92rem;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.supporter-smiles {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.supporter-msg {
+  font-size: 0.88rem;
+  line-height: 1.5;
+  color: #d4d4d8;
+  word-break: break-word;
+}
+
 @media (max-width: 600px) {
   .hero-sq {
     width: 38px;
