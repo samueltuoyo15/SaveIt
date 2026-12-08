@@ -21,6 +21,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -45,6 +46,7 @@ type Config struct {
 	JobTimeout    time.Duration // hard cap for a single download
 	TTL           time.Duration // how long finished files are kept for re-download
 	AbandonAfter  time.Duration // cancel unfinished jobs nobody is polling
+	MaxDiskBytes  int64         // soft cap on total finished files kept on disk (0 = unlimited)
 }
 
 type Job struct {
@@ -257,7 +259,10 @@ func (m *Manager) run(ctx context.Context, j *Job) {
 	j.path = path
 	j.size = st.Size()
 	j.finished = time.Now()
+	j.seen = j.finished
 	j.mu.Unlock()
+
+	m.evictIfOverLimit(j.ID)
 }
 
 func (m *Manager) download(ctx context.Context, j *Job, prefix string) (string, error) {
@@ -447,6 +452,56 @@ func (m *Manager) janitor() {
 			}
 		}
 		m.mu.Unlock()
+		m.evictIfOverLimit("")
+	}
+}
+
+// evictIfOverLimit removes the oldest finished files when total disk usage
+// exceeds cfg.MaxDiskBytes, keeping keepID untouched so a freshly finished
+// download is always available to the caller.
+func (m *Manager) evictIfOverLimit(keepID string) {
+	if m.cfg.MaxDiskBytes <= 0 {
+		return
+	}
+	type item struct {
+		id   string
+		key  string
+		path string
+		size int64
+		seen time.Time
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	var total int64
+	var done []item
+	for id, j := range m.byID {
+		j.mu.RLock()
+		if j.status == StatusDone {
+			total += j.size
+			if id != keepID {
+				done = append(done, item{
+					id: id, key: j.key, path: j.path, size: j.size, seen: j.seen,
+				})
+			}
+		}
+		j.mu.RUnlock()
+	}
+	if total <= m.cfg.MaxDiskBytes {
+		return
+	}
+	sort.Slice(done, func(i, j int) bool { return done[i].seen.Before(done[j].seen) })
+	for _, it := range done {
+		if total <= m.cfg.MaxDiskBytes {
+			break
+		}
+		_ = os.Remove(it.path)
+		delete(m.byID, it.id)
+		if m.byK[it.key] != nil && m.byK[it.key].ID == it.id {
+			delete(m.byK, it.key)
+		}
+		total -= it.size
+		log.Printf("[jobs] evicted %s (%d bytes) to stay under disk cap", it.id, it.size)
 	}
 }
 
@@ -475,6 +530,8 @@ func cleanup(prefix string) {
 	for _, p := range matches {
 		_ = os.Remove(p)
 	}
+	_ = os.RemoveAll(prefix + "_gallery")
+	_ = os.RemoveAll(prefix + "_single")
 }
 
 func parseInt(s string) int64 {

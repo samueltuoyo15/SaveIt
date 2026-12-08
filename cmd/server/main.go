@@ -44,8 +44,9 @@ func main() {
 		Dir:           envStr("DOWNLOAD_DIR", filepath.Join(os.TempDir(), "saveit")),
 		MaxConcurrent: maxDownloads,
 		JobTimeout:    time.Duration(envInt("DOWNLOAD_TIMEOUT_MIN", 45)) * time.Minute,
-		TTL:           time.Duration(envInt("DOWNLOAD_TTL_MIN", 30)) * time.Minute,
+		TTL:           time.Duration(envInt("DOWNLOAD_TTL_MIN", 10)) * time.Minute,
 		AbandonAfter:  2 * time.Minute,
+		MaxDiskBytes:  int64(envInt("DOWNLOAD_MAX_DISK_MB", 512)) << 20,
 	})
 	if err != nil {
 		log.Fatalf("download dir setup failed: %v", err)
@@ -72,6 +73,12 @@ func main() {
 			return
 		}
 		http.ServeFile(w, r, "templates/index.html")
+	})
+	mux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Cache-Control", "no-store")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"status":"ok"}`))
 	})
 	mux.HandleFunc("/api/info", h.VideoInfo)
 	mux.HandleFunc("/api/download", h.StartDownload)
@@ -176,7 +183,7 @@ func requestLogger(next http.Handler) http.Handler {
 		sw := &statusWriter{ResponseWriter: w, status: http.StatusOK}
 		next.ServeHTTP(sw, r)
 
-		if strings.HasPrefix(r.URL.Path, "/static/") || strings.HasPrefix(r.URL.Path, "/public/") {
+		if r.URL.Path == "/health" || strings.HasPrefix(r.URL.Path, "/static/") || strings.HasPrefix(r.URL.Path, "/public/") {
 			return
 		}
 

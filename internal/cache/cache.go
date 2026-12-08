@@ -2,6 +2,7 @@ package cache
 
 import (
 	"context"
+	"log"
 	"time"
 
 	"github.com/redis/go-redis/v9"
@@ -23,8 +24,10 @@ func New(redisURL string) (*Cache, error) {
 
 	rdb := redis.NewClient(opts)
 	ctx := context.Background()
-	if _, err := rdb.Ping(ctx).Result(); err != nil {
-		return nil, err
+	pingCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	if _, err := rdb.Ping(pingCtx).Result(); err != nil {
+		log.Printf("[cache] WARNING: Redis ping failed at startup (%v); continuing without cache until Redis recovers", err)
 	}
 	return &Cache{rdb: rdb, ctx: ctx}, nil
 }

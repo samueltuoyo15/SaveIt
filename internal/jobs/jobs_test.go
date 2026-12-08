@@ -95,3 +95,33 @@ func TestManagerDownloadsAndDedupes(t *testing.T) {
 		t.Fatal("finished job should be reused instead of re-downloading")
 	}
 }
+
+func TestEvictIfOverLimit(t *testing.T) {
+	dir := t.TempDir()
+	f1 := filepath.Join(dir, "old.mp4")
+	f2 := filepath.Join(dir, "new.mp4")
+	_ = os.WriteFile(f1, make([]byte, 100), 0o644)
+	_ = os.WriteFile(f2, make([]byte, 100), 0o644)
+
+	now := time.Now()
+	j1 := &Job{ID: "j1", key: "k1", status: StatusDone, path: f1, size: 100, seen: now.Add(-5 * time.Minute)}
+	j2 := &Job{ID: "j2", key: "k2", status: StatusDone, path: f2, size: 100, seen: now}
+
+	m := &Manager{
+		cfg:  Config{MaxDiskBytes: 150},
+		byID: map[string]*Job{"j1": j1, "j2": j2},
+		byK:  map[string]*Job{"k1": j1, "k2": j2},
+	}
+
+	m.evictIfOverLimit("j2")
+
+	if _, ok := m.byID["j1"]; ok {
+		t.Fatal("oldest job j1 should have been evicted")
+	}
+	if _, err := os.Stat(f1); !os.IsNotExist(err) {
+		t.Fatal("oldest file f1 should have been removed")
+	}
+	if _, ok := m.byID["j2"]; !ok {
+		t.Fatal("newest job j2 should have been kept")
+	}
+}

@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"Saveit/utils"
 )
 
 // ProgressPrefix marks our machine-readable progress lines on yt-dlp's output.
@@ -73,6 +75,7 @@ func execFetchInfo(ctx context.Context, videoURL string, proxy []string) ([]byte
 	args := append(fetchInfoArgs(), proxy...)
 	args = append(args, "--", videoURL)
 	cmd := exec.CommandContext(ctx, "yt-dlp", args...)
+	utils.KillGroup(cmd)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()

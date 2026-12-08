@@ -13,6 +13,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+
+	"Saveit/utils"
 )
 
 type PhotoItem struct {
@@ -69,6 +71,7 @@ func FetchPhotos(ctx context.Context, mediaURL string) (*GalleryInfo, error) {
 	cmdArgs = append(cmdArgs, "--", mediaURL)
 
 	cmd := exec.CommandContext(ctx, "gallery-dl", cmdArgs...)
+	utils.KillGroup(cmd)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
@@ -201,6 +204,7 @@ func DownloadAll(ctx context.Context, mediaURL, destDir string) ([]string, error
 	cmdArgs = append(cmdArgs, "--", mediaURL)
 
 	cmd := exec.CommandContext(ctx, "gallery-dl", cmdArgs...)
+	utils.KillGroup(cmd)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 
@@ -233,6 +237,7 @@ func DownloadSingle(ctx context.Context, mediaURL string, index int, destDir str
 	cmdArgs = append(cmdArgs, "--", mediaURL)
 
 	cmd := exec.CommandContext(ctx, "gallery-dl", cmdArgs...)
+	utils.KillGroup(cmd)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 
