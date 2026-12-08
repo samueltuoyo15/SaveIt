@@ -199,3 +199,24 @@ func TestParseGallery(t *testing.T) {
 		t.Errorf("second format should be photo-1 with HasPhoto=true")
 	}
 }
+
+func TestParseLinkedInUnknownHeight(t *testing.T) {
+	raw := map[string]any{
+		"id": "7016901149999955968", "title": "LinkedIn Video",
+		"formats": []map[string]any{
+			{"format_id": "0", "ext": "mp4", "protocol": "https", "width": nil, "height": nil, "vcodec": nil, "acodec": nil, "tbr": 900.2},
+			{"format_id": "1", "ext": "mp4", "protocol": "https", "width": nil, "height": nil, "vcodec": nil, "acodec": nil, "tbr": 1164.0},
+		},
+	}
+	data, _ := json.Marshal(raw)
+	info, err := ParseInfo(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(info.Formats) != 1 {
+		t.Fatalf("expected 1 best fallback format, got %d: %+v", len(info.Formats), info.Formats)
+	}
+	if info.Formats[0].FormatID != "1" || !info.Formats[0].HasVideo || !info.Formats[0].HasAudio {
+		t.Errorf("expected highest-bitrate format 1 with video+audio, got %+v", info.Formats[0])
+	}
+}

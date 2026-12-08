@@ -15,6 +15,8 @@ func TestValidateURL(t *testing.T) {
 		{"https://m.youtube.com/watch?v=dQw4w9WgXcQ", true},
 		{"https://youtu.be/dQw4w9WgXcQ", true},
 		{"https://www.linkedin.com/posts/activity-123", true},
+		{"https://www.linkedin.com/feed/update/urn:li:activity:123", true},
+		{"https://lnkd.in/d123abc", true},
 		{"https://vm.tiktok.com/xyz", true},
 		{"https://clips.twitch.tv/xyz", true},
 		{"https://v.redd.it/xyz", false},

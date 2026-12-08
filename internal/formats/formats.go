@@ -237,6 +237,34 @@ func ParseInfo(data []byte) (*VideoInfo, error) {
 	}
 
 	var formats []Format
+	if len(best) == 0 {
+		// Some extractors (e.g. LinkedIn) return progressive MP4s with null
+		// dimensions and codecs. Pick the highest-bitrate progressive file.
+		var fallback *rawFormat
+		for i := range raw.Formats {
+			f := raw.Formats[i]
+			ext := strings.ToLower(f.Ext)
+			if f.Vcodec == "none" || isStream(f) || (ext != "mp4" && ext != "webm" && ext != "mov") {
+				continue
+			}
+			if fallback == nil || betterVideo(f, *fallback) {
+				cp := f
+				fallback = &cp
+			}
+		}
+		if fallback != nil {
+			sz, approx := effectiveSize(fallback.Filesize, fallback.FilesizeApprox)
+			label := strings.ToUpper(fallback.Ext)
+			if sz > 0 {
+				label += " " + fmtSize(sz, approx)
+			}
+			formats = append(formats, Format{
+				FormatID: fallback.FormatID, Label: label, Ext: fallback.Ext,
+				Filesize: sz, FilesizeApprox: approx,
+				HasVideo: true, HasAudio: true,
+			})
+		}
+	}
 	for _, c := range best {
 		f := c.f
 		if c.combined {
