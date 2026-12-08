@@ -57,6 +57,7 @@ func main() {
 
 	ytdlp.StartAutoUpdater(12 * time.Hour)
 	ytdlp.InitCookies()
+	ytdlp.StartPOTServer()
 
 	h := handlers.New(redisCache, jobManager, maxInfo)
 	mux := http.NewServeMux()

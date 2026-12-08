@@ -35,6 +35,7 @@ func concurrentFragments() string {
 
 func commonArgs() []string {
 	args := append(append([]string{}, jsRuntimeArgs()...), cookieArgs()...)
+	args = append(args, potArgs()...)
 	return append(args,
 		"--no-playlist",
 		"--no-warnings",
