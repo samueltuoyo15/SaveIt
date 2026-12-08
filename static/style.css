@@ -47,32 +47,33 @@ body {
 
 .hero {
   width: 100%;
-  padding: 88px 20px 56px;
-  text-align: center;
+  max-width: 1040px;
+  padding: 72px 20px 48px;
+  text-align: left;
 }
 
 .hero h1 {
-  font-size: clamp(2.5rem, 6vw, 4.8rem);
+  font-size: clamp(2.4rem, 6vw, 4.6rem);
   font-weight: 800;
   letter-spacing: -0.05em;
   color: #ffffff;
   line-height: 1.1;
-  margin-bottom: 24px;
+  margin-bottom: 20px;
 }
 
 .hero p {
   color: var(--muted);
-  font-size: 1.1rem;
-  max-width: 540px;
-  margin: 0 auto 50px;
+  font-size: 1.08rem;
+  max-width: 560px;
+  margin: 0 0 36px;
   line-height: 1.6;
 }
 
 .input-wrap {
   display: flex;
   align-items: center;
-  max-width: 560px;
-  margin: 0 auto;
+  max-width: 620px;
+  margin: 0;
   background: rgba(18, 18, 20, 0.75);
   backdrop-filter: blur(24px);
   -webkit-backdrop-filter: blur(24px);
@@ -189,10 +190,12 @@ body {
 .sample-row {
   margin-top: 14px;
   display: flex;
-  justify-content: center;
-  align-items: center;
-  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  align-items: baseline;
+  gap: 6px 10px;
   font-size: 0.85rem;
+  line-height: 1.5;
   color: var(--muted);
 }
 
@@ -205,6 +208,7 @@ body {
   font-weight: 600;
   color: #d4d4d8;
   cursor: pointer;
+  white-space: nowrap;
   text-decoration: underline;
   text-underline-offset: 4px;
   text-decoration-color: rgba(255, 255, 255, 0.25);
@@ -219,6 +223,7 @@ body {
 .trust-note {
   margin-top: 8px;
   font-size: 0.78rem;
+  line-height: 1.4;
   color: #71717a;
 }
 
@@ -1135,7 +1140,7 @@ body {
   }
 
   .hero {
-    padding: 76px 16px 40px;
+    padding: 48px 16px 36px;
   }
 
   .tip-pill-btn {
