@@ -1130,6 +1130,18 @@ body {
 
   .site-header {
     padding: 20px 16px 0;
+    gap: 10px;
+  }
+
+  .header-actions {
+    gap: 6px;
+    min-width: 0;
+  }
+
+  .install-btn {
+    padding: 5px 10px;
+    font-size: 0.75rem;
+    white-space: nowrap;
   }
 
   .hero {
@@ -1137,7 +1149,9 @@ body {
   }
 
   .tip-pill-btn {
-    font-size: 0.82rem;
+    font-size: 0.78rem;
+    padding: 4px 6px;
+    gap: 5px;
   }
 }
 
