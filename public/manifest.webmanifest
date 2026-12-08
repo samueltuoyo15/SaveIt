@@ -10,6 +10,15 @@
   "background_color": "#000000",
   "theme_color": "#000000",
   "categories": ["utilities", "multimedia"],
+  "share_target": {
+    "action": "/",
+    "method": "GET",
+    "params": {
+      "title": "title",
+      "text": "text",
+      "url": "url"
+    }
+  },
   "icons": [
     {
       "src": "/public/icons/icon-192.png",

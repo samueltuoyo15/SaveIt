@@ -30,7 +30,7 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="SaveIt" />
-    <link rel="stylesheet" href="/static/style.css?v=9" />
+    <link rel="stylesheet" href="/static/style.css?v=10" />
     <style>
         .input-inner {
             display: flex;
@@ -121,6 +121,7 @@
             <span>YouTube works here, even in 4K when other downloaders quit.</span>
             <button type="button" class="sample-link" onclick="trySample('https://www.youtube.com/watch?v=aqz-KE-bpKQ')">Test 4K video</button>
         </div>
+        <div class="trust-note">No ads, no accounts, no trackers. Files auto-delete after 10 minutes.</div>
     </header>
 
     <div class="marquee-wrapper">
@@ -708,13 +709,22 @@
             try {
                 const text = await navigator.clipboard.readText();
                 if (text && text.trim()) {
-                    urlInputEl.value = text.trim();
+                    urlInputEl.value = extractURL(text.trim()) || text.trim();
                     updateClearBtn();
+                    if (/^https?:\/\//i.test(urlInputEl.value)) {
+                        fetchInfo();
+                        return;
+                    }
                 }
             } catch (_) {
                 // Clipboard permission denied or unsupported: focus input for manual paste.
             }
             urlInputEl.focus();
+        }
+
+        function extractURL(raw) {
+            const m = String(raw || '').match(/https?:\/\/[^\s"'<>]+/i);
+            return m ? m[0] : '';
         }
 
         function clearURL() {
@@ -735,11 +745,30 @@
         if (urlInputEl) {
             urlInputEl.addEventListener('input', updateClearBtn);
             urlInputEl.addEventListener('change', updateClearBtn);
-            urlInputEl.addEventListener('paste', () => setTimeout(updateClearBtn, 50));
+            urlInputEl.addEventListener('paste', () => {
+                setTimeout(() => {
+                    updateClearBtn();
+                    const v = urlInputEl.value.trim();
+                    if (/^https?:\/\//i.test(v)) fetchInfo();
+                }, 50);
+            });
             urlInputEl.addEventListener('keydown', e => {
                 if (e.key === 'Enter') fetchInfo();
             });
         }
+
+        // Handle Android / PWA Share Target (?url=... or ?text=...)
+        (function initShareTarget() {
+            const params = new URLSearchParams(window.location.search);
+            const shared = extractURL(params.get('url') || '') || extractURL(params.get('text') || '');
+            if (!shared || !urlInputEl) return;
+            urlInputEl.value = shared;
+            updateClearBtn();
+            if (window.history && window.history.replaceState) {
+                window.history.replaceState({}, '', '/');
+            }
+            fetchInfo();
+        })();
 
         // Word rotator animation (Video <-> Audio <-> Photos)
         (function initRotator() {
