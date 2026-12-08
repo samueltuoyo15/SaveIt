@@ -20,7 +20,13 @@
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap"
         rel="stylesheet" />
     <link rel="icon" type="image/png" href="/static/animate5.png" />
-    <link rel="stylesheet" href="/static/style.css?v=7" />
+    <link rel="apple-touch-icon" href="/public/icons/icon-512.png" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <meta name="theme-color" content="#000000" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="SaveIt" />
+    <link rel="stylesheet" href="/static/style.css?v=8" />
     <style>
         .input-inner {
             display: flex;
@@ -62,16 +68,26 @@
 
     <header class="site-header">
         <a href="/" class="brand-link">SaveIt</a>
-        <button type="button" class="tip-pill-btn tip-trigger" aria-label="Support SaveIt">
-            <span class="tip-icon-circle">
-                <svg class="tip-hand-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <path d="M11 14h2a2 2 0 1 0 0-4h-3c-.6 0-1.1.2-1.4.6L3 16"></path>
-                    <path d="m7 20 1.6-1.4c.3-.4.8-.6 1.4-.6h4c1.1 0 2.1-.4 2.8-1.2l4.6-4.4a2 2 0 0 0-2.8-2.8L13 15"></path>
-                    <path d="M19 5.5a2.5 2.5 0 0 0-3.5 0l-.5.5-.5-.5a2.5 2.5 0 0 0-3.5 3.5l4 4 4-4a2.5 2.5 0 0 0 0-3.5Z"></path>
+        <div class="header-actions">
+            <button type="button" class="install-btn" id="pwaInstallBtn" hidden aria-label="Install SaveIt app">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                    <polyline points="7 10 12 15 17 10"></polyline>
+                    <line x1="12" y1="15" x2="12" y2="3"></line>
                 </svg>
-            </span>
-            <span class="tip-text">Support SaveIt</span>
-        </button>
+                <span>Install App</span>
+            </button>
+            <button type="button" class="tip-pill-btn tip-trigger" aria-label="Support SaveIt">
+                <span class="tip-icon-circle">
+                    <svg class="tip-hand-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M11 14h2a2 2 0 1 0 0-4h-3c-.6 0-1.1.2-1.4.6L3 16"></path>
+                        <path d="m7 20 1.6-1.4c.3-.4.8-.6 1.4-.6h4c1.1 0 2.1-.4 2.8-1.2l4.6-4.4a2 2 0 0 0-2.8-2.8L13 15"></path>
+                        <path d="M19 5.5a2.5 2.5 0 0 0-3.5 0l-.5.5-.5-.5a2.5 2.5 0 0 0-3.5 3.5l4 4 4-4a2.5 2.5 0 0 0 0-3.5Z"></path>
+                    </svg>
+                </span>
+                <span class="tip-text">Support SaveIt</span>
+            </button>
+        </div>
     </header>
 
     <header class="hero">
@@ -771,6 +787,44 @@
             }
         })();
 
+        // PWA service worker registration and native Install App prompt
+        (function initPWA() {
+            if ('serviceWorker' in navigator) {
+                window.addEventListener('load', () => {
+                    navigator.serviceWorker.register('/sw.js').catch(() => {});
+                });
+            }
+
+            const installBtn = document.getElementById('pwaInstallBtn');
+            if (!installBtn) return;
+
+            const isStandalone = window.matchMedia('(display-mode: standalone)').matches ||
+                window.navigator.standalone === true;
+            if (isStandalone) return;
+
+            let deferredPrompt = null;
+            window.addEventListener('beforeinstallprompt', (e) => {
+                e.preventDefault();
+                deferredPrompt = e;
+                installBtn.hidden = false;
+            });
+
+            installBtn.addEventListener('click', async () => {
+                if (!deferredPrompt) return;
+                deferredPrompt.prompt();
+                const { outcome } = await deferredPrompt.userChoice;
+                if (outcome === 'accepted') {
+                    installBtn.hidden = true;
+                }
+                deferredPrompt = null;
+            });
+
+            window.addEventListener('appinstalled', () => {
+                installBtn.hidden = true;
+                deferredPrompt = null;
+            });
+        })();
+
     </script>
 
     <script src="https://myhappr.com/widget.js"
@@ -808,6 +862,7 @@
                 });
             });
         })();
+
     </script>
 
     <script src="https://cdn.usemadeby.com/v1/embed.js"
