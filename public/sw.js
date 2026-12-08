@@ -1,6 +1,6 @@
-const CACHE_NAME = 'saveit-shell-v4';
+const CACHE_NAME = 'saveit-shell-v5';
 const SHELL_ASSETS = [
-  '/static/style.css?v=11',
+  '/static/style.css?v=12',
   '/public/icons/icon-192.png',
   '/public/icons/icon-512.png',
 ];

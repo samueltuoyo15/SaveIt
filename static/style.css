@@ -220,13 +220,6 @@ body {
   text-decoration-color: #ffffff;
 }
 
-.trust-note {
-  margin-top: 8px;
-  font-size: 0.78rem;
-  line-height: 1.4;
-  color: #71717a;
-}
-
 .download-btn:active {
   transform: scale(0.98);
 }
