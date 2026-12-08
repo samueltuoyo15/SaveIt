@@ -20,7 +20,7 @@
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap"
         rel="stylesheet" />
     <link rel="icon" type="image/png" href="/static/animate5.png" />
-    <link rel="stylesheet" href="/static/style.css?v=6" />
+    <link rel="stylesheet" href="/static/style.css?v=7" />
     <style>
         .input-inner {
             display: flex;
@@ -239,26 +239,10 @@
         </div>
 
         <section class="supporters-section" id="supporters-section" hidden>
-            <div class="supporters-header">
-                <h2 class="supporters-heading">Supported by</h2>
-                <span class="supporters-count" id="supporters-count"></span>
-            </div>
+            <h2 class="supporters-heading">Supported by</h2>
             <div class="supporters-list" id="supporters-list"></div>
         </section>
     </div>
-
-    <footer class="site-footer">
-        <button type="button" class="tip-pill-btn tip-trigger" aria-label="Support SaveIt">
-            <span class="tip-icon-circle">
-                <svg class="tip-hand-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <path d="M11 14h2a2 2 0 1 0 0-4h-3c-.6 0-1.1.2-1.4.6L3 16"></path>
-                    <path d="m7 20 1.6-1.4c.3-.4.8-.6 1.4-.6h4c1.1 0 2.1-.4 2.8-1.2l4.6-4.4a2 2 0 0 0-2.8-2.8L13 15"></path>
-                    <path d="M19 5.5a2.5 2.5 0 0 0-3.5 0l-.5.5-.5-.5a2.5 2.5 0 0 0-3.5 3.5l4 4 4-4a2.5 2.5 0 0 0 0-3.5Z"></path>
-                </svg>
-            </span>
-            <span class="tip-text">Support SaveIt</span>
-        </button>
-    </footer>
 
 
     <script>
@@ -759,7 +743,6 @@
             const row = document.getElementById('community-row');
             const section = document.getElementById('supporters-section');
             const list = document.getElementById('supporters-list');
-            const countEl = document.getElementById('supporters-count');
             if (!section || !list) return;
             try {
                 const res = await fetch('/api/supporters');
@@ -768,26 +751,18 @@
                 const items = (payload && payload.data && payload.data.items) || [];
                 if (!items.length) return;
 
-                if (countEl) {
-                    countEl.textContent = `${items.length} ${items.length === 1 ? 'supporter' : 'supporters'}`;
-                }
-
                 list.innerHTML = items.map(item => {
                     const name = item.is_anonymous || !item.supporter_name ? 'Anonymous' : item.supporter_name;
-                    const initial = name.trim().charAt(0).toUpperCase() || 'A';
                     const smiles = Number(item.smile_count) || 0;
                     const smilesLabel = smiles > 0 ? `${smiles} ${smiles === 1 ? 'smile' : 'smiles'}` : '';
                     const msg = (item.message || '').trim();
-                    return `<article class="supporter-card">
+                    return `<div class="supporter-item">
                         <div class="supporter-head">
-                            <span class="supporter-author">
-                                <span class="supporter-avatar" aria-hidden="true">${escHtml(initial)}</span>
-                                <span class="supporter-name">${escHtml(name)}</span>
-                            </span>
+                            <span class="supporter-name">${escHtml(name)}</span>
                             ${smilesLabel ? `<span class="supporter-smiles">${escHtml(smilesLabel)}</span>` : ''}
                         </div>
                         ${msg ? `<p class="supporter-msg">${escHtml(msg)}</p>` : ''}
-                    </article>`;
+                    </div>`;
                 }).join('');
                 section.hidden = false;
                 if (row) row.classList.remove('goal-only');

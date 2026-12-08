@@ -942,15 +942,15 @@ body {
   white-space: nowrap;
 }
 
-/* Community Row: Goal + Supporters side by side */
+/* Community Row: Goal + quiet Supporters credits */
 .community-row {
   width: 100%;
-  max-width: 960px;
-  padding: 0 20px 36px;
+  max-width: 1040px;
+  padding: 12px 20px 64px;
   display: grid;
-  grid-template-columns: minmax(0, 400px) minmax(0, 1fr);
-  gap: 24px;
-  align-items: start;
+  grid-template-columns: minmax(0, 420px) minmax(0, 1fr);
+  gap: 40px;
+  align-items: center;
 }
 
 .community-row.goal-only {
@@ -964,7 +964,7 @@ body {
 
 .goal-frame {
   width: 100%;
-  height: 248px;
+  height: 272px;
   border: none;
   background: transparent;
   display: block;
@@ -972,10 +972,6 @@ body {
 
 .supporters-section {
   min-width: 0;
-  background: #111113;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  border-radius: 16px;
-  padding: 20px 22px;
   text-align: left;
 }
 
@@ -983,112 +979,74 @@ body {
   display: none;
 }
 
-.supporters-header {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 14px;
-}
-
 .supporters-heading {
-  font-size: 0.98rem;
-  font-weight: 800;
-  letter-spacing: -0.02em;
-  color: var(--text);
-}
-
-.supporters-count {
-  font-size: 0.8rem;
-  font-weight: 500;
+  font-size: 0.85rem;
+  font-weight: 600;
   color: var(--muted);
+  margin-bottom: 14px;
 }
 
 .supporters-list {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  max-height: 176px;
+  max-height: 220px;
   overflow-y: auto;
-  padding-right: 4px;
+  padding-right: 6px;
 }
 
 .supporters-list::-webkit-scrollbar {
-  width: 5px;
+  width: 4px;
 }
 
 .supporters-list::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.12);
   border-radius: 4px;
 }
 
-.supporter-card {
-  background: #0a0a0c;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 12px;
-  padding: 14px 16px;
+.supporter-item {
+  padding: 12px 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
+}
+
+.supporter-item:last-child {
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
 }
 
 .supporter-head {
   display: flex;
-  align-items: center;
+  align-items: baseline;
   justify-content: space-between;
-  gap: 10px;
-}
-
-.supporter-author {
-  display: inline-flex;
-  align-items: center;
-  gap: 9px;
-  min-width: 0;
-}
-
-.supporter-avatar {
-  width: 26px;
-  height: 26px;
-  border-radius: 50%;
-  background: #1c1c20;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  color: #ffffff;
-  font-size: 0.75rem;
-  font-weight: 700;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
+  gap: 12px;
 }
 
 .supporter-name {
-  font-size: 0.9rem;
+  font-size: 0.92rem;
   font-weight: 700;
   color: var(--text);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .supporter-smiles {
   font-size: 0.78rem;
-  font-weight: 600;
+  font-weight: 500;
   color: var(--muted);
   white-space: nowrap;
 }
 
 .supporter-msg {
   font-size: 0.88rem;
-  line-height: 1.5;
-  color: #d4d4d8;
+  line-height: 1.55;
+  color: #a1a1aa;
   word-break: break-word;
 }
 
 @media (max-width: 780px) {
   .community-row {
     grid-template-columns: minmax(0, 1fr);
-    gap: 16px;
-    padding: 0 16px 28px;
+    gap: 24px;
+    padding: 8px 16px 56px;
   }
 
   .supporters-list {
