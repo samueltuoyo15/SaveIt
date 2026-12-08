@@ -65,7 +65,11 @@ func (h *Handler) VideoInfo(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	log.Printf("[info] fetch success url=%s (took %v) ip=%s", url, time.Since(start).Round(time.Millisecond), clientIP)
-	h.Cache.Set(cacheKey, resp, 30*time.Minute)
+	ttl := 30 * time.Minute
+	if isPinnedSample(url) {
+		ttl = 30 * 24 * time.Hour
+	}
+	h.Cache.Set(cacheKey, resp, ttl)
 
 	w.Header().Set("X-Cache", "MISS")
 	w.Header().Set("Content-Type", "application/json")
@@ -146,6 +150,10 @@ func isNoVideoError(err error) bool {
 		strings.Contains(msg, "carousel") ||
 		strings.Contains(msg, "not supported") ||
 		strings.Contains(msg, "could not process this video")
+}
+
+func isPinnedSample(rawURL string) bool {
+	return rawURL == "https://www.youtube.com/watch?v=jNQXAC9IVRw"
 }
 
 type infoError string

@@ -26,7 +26,7 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="SaveIt" />
-    <link rel="stylesheet" href="/static/style.css?v=8" />
+    <link rel="stylesheet" href="/static/style.css?v=9" />
     <style>
         .input-inner {
             display: flex;
@@ -112,6 +112,10 @@
                 </button>
             </div>
             <button class="btn-primary" id="fetchBtn" onclick="fetchInfo()">Get Formats</button>
+        </div>
+        <div class="sample-row">
+            <span>Try a sample:</span>
+            <button type="button" class="sample-link" onclick="trySample('https://www.youtube.com/watch?v=jNQXAC9IVRw')">YouTube (Me at the zoo)</button>
         </div>
     </header>
 
@@ -715,6 +719,13 @@
                 updateClearBtn();
                 urlInputEl.focus();
             }
+        }
+
+        function trySample(url) {
+            if (!urlInputEl) return;
+            urlInputEl.value = url;
+            updateClearBtn();
+            fetchInfo();
         }
 
         if (urlInputEl) {

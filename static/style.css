@@ -186,6 +186,36 @@ body {
   box-shadow: none;
 }
 
+.sample-row {
+  margin-top: 14px;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.sample-link {
+  background: none;
+  border: none;
+  padding: 0;
+  font-family: inherit;
+  font-size: inherit;
+  font-weight: 600;
+  color: #d4d4d8;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  text-decoration-color: rgba(255, 255, 255, 0.25);
+  transition: color 0.15s ease, text-decoration-color 0.15s ease;
+}
+
+.sample-link:hover {
+  color: #ffffff;
+  text-decoration-color: #ffffff;
+}
+
 .download-btn:active {
   transform: scale(0.98);
 }
