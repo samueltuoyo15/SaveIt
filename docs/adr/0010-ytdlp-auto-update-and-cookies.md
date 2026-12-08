@@ -9,6 +9,13 @@ YouTube changes its player often. Older yt-dlp versions start failing with
 HTTP 403 within days, so a version pinned at build time is not enough.
 YouTube also asks datacenter IPs to "Sign in to confirm you're not a bot".
 
+Routing YouTube video downloads through residential proxies (DataImpulse)
+became too expensive for a side project: YouTube accounted for 73.7% of total
+proxy bandwidth (1.08 GB out of 1.43 GB in one week), and DataImpulse enforces
+a $50 minimum top-up after the initial $5 intro pack. Using throwaway YouTube
+cookies lets YouTube downloads run directly without paying per GB of video
+bytes.
+
 ## Decision
 
 - The Dockerfile installs the latest yt-dlp at build time, and the server runs
@@ -32,3 +39,8 @@ YouTube also asks datacenter IPs to "Sign in to confirm you're not a bot".
 - An upstream yt-dlp regression also arrives without a redeploy. If downloads
   suddenly break everywhere, set `YTDLP_AUTO_UPDATE=false` and redeploy to pin
   the build-time version.
+- Cuts residential proxy spend dramatically by keeping heavy YouTube media
+  downloads direct (`YTDLP_PROXY_DOWNLOADS=false`).
+- Throwaway cookies can eventually expire or get rate-limited; if YouTube
+  starts failing again, re-export fresh cookies from an Incognito window or
+  temporarily re-enable `YTDLP_PROXY_DOWNLOADS=true`.
