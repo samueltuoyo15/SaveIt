@@ -37,6 +37,7 @@ func commonArgs() []string {
 	args := append(append([]string{}, jsRuntimeArgs()...), cookieArgs()...)
 	args = append(args, potArgs()...)
 	return append(args,
+		"--remote-components", "ejs:github",
 		"--no-playlist",
 		"--no-warnings",
 		// No --user-agent override: yt-dlp sends the right one per YouTube client, and a
