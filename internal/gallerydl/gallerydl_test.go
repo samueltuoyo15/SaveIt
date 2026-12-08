@@ -62,7 +62,7 @@ func TestCreateZip(t *testing.T) {
 }
 
 func TestFetchPhotosDirectFirstAndFallback(t *testing.T) {
-	t.Setenv("DATAIMPULSE_PROXY_URL", "http://user:pass@proxy.local:823")
+	t.Setenv("YTDLP_PROXY_URL", "http://user:pass@proxy.local:823")
 	orig := runGalleryDL
 	t.Cleanup(func() { runGalleryDL = orig })
 
@@ -102,7 +102,7 @@ func TestFetchPhotosDirectFirstAndFallback(t *testing.T) {
 }
 
 func TestDownloadDirectFirstAndFallback(t *testing.T) {
-	t.Setenv("DATAIMPULSE_PROXY_URL", "http://user:pass@proxy.local:823")
+	t.Setenv("YTDLP_PROXY_URL", "http://user:pass@proxy.local:823")
 	orig := runGalleryDL
 	t.Cleanup(func() { runGalleryDL = orig })
 

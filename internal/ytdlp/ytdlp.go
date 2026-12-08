@@ -48,10 +48,10 @@ func commonArgs() []string {
 }
 
 func proxyArgs() []string {
-	if p := strings.TrimSpace(os.Getenv("DATAIMPULSE_PROXY_URL")); p != "" {
+	if p := strings.TrimSpace(os.Getenv("YTDLP_PROXY_URL")); p != "" {
 		return []string{"--proxy", p}
 	}
-	if p := strings.TrimSpace(os.Getenv("YTDLP_PROXY_URL")); p != "" {
+	if p := strings.TrimSpace(os.Getenv("DATAIMPULSE_PROXY_URL")); p != "" {
 		return []string{"--proxy", p}
 	}
 	return nil

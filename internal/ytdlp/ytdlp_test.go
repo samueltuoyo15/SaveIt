@@ -27,7 +27,7 @@ func TestIsYouTubeURL(t *testing.T) {
 }
 
 func TestDownloadArgsProxyToggle(t *testing.T) {
-	t.Setenv("DATAIMPULSE_PROXY_URL", "http://u:p@proxy.local:823")
+	t.Setenv("YTDLP_PROXY_URL", "http://u:p@proxy.local:823")
 
 	direct := DownloadArgs("https://x.com/u/status/1", "best", "/tmp/out.%(ext)s", false)
 	if slices.Contains(direct, "--proxy") {
