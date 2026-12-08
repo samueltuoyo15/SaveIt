@@ -625,8 +625,7 @@
             };
             document.getElementById('dl-progress').classList.remove('error');
 
-            let job;
-            try {
+            const startJob = async () => {
                 const res = await fetchWithRetry('/api/download', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
@@ -636,19 +635,29 @@
                         title: currentInfo.title || 'video',
                     }),
                 });
-                if (!res.ok) return fail(await readError(res));
-                job = await res.json();
+                if (!res.ok) throw new Error(await readError(res));
+                const nextJob = await res.json();
                 if (activeJob !== myJob) {
                     // Cancelled while the start request was in flight.
-                    fetch('/api/download/cancel?id=' + encodeURIComponent(job.id), { method: 'POST', keepalive: true }).catch(() => { });
-                    return;
+                    fetch('/api/download/cancel?id=' + encodeURIComponent(nextJob.id), { method: 'POST', keepalive: true }).catch(() => { });
+                    return null;
                 }
-                activeJobID = job.id;
-            } catch (_) {
-                return fail('Network error. Make sure you are online and try again.');
+                activeJobID = nextJob.id;
+                return nextJob;
+            };
+
+            let job;
+            try {
+                job = await startJob();
+                if (!job) return;
+            } catch (err) {
+                return fail(err && err.message && err.name !== 'TypeError'
+                    ? err.message
+                    : 'Network error. Make sure you are online and try again.');
             }
 
             let netErrors = 0;
+            let restartedOn404 = false;
             while (activeJob === myJob) {
                 if (job.status === 'done') {
                     setProgress(100, 'Done! Saving to your device.', 'Check your browser downloads.');
@@ -670,7 +679,24 @@
                 try {
                     const res = await fetch('/api/download/status?id=' + encodeURIComponent(job.id));
                     if (!res.ok) {
-                        if (res.status === 404) return fail(await readError(res));
+                        if (res.status === 404) {
+                            if (!restartedOn404) {
+                                restartedOn404 = true;
+                                setProgress(0, 'Reconnecting...', 'Restarting your download automatically.');
+                                try {
+                                    const next = await startJob();
+                                    if (!next) return;
+                                    job = next;
+                                    netErrors = 0;
+                                    continue;
+                                } catch (err) {
+                                    return fail(err && err.message && err.name !== 'TypeError'
+                                        ? err.message
+                                        : 'Network error. Make sure you are online and try again.');
+                                }
+                            }
+                            return fail(await readError(res));
+                        }
                         if (++netErrors > 20) return fail(await readError(res));
                         continue;
                     }
