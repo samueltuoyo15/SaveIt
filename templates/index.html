@@ -30,7 +30,7 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="SaveIt" />
-    <link rel="stylesheet" href="/static/style.css?v=16" />
+    <link rel="stylesheet" href="/static/style.css?v=17" />
     <style>
         .input-inner {
             display: flex;
@@ -574,11 +574,20 @@
             document.getElementById('dl-bar-fill').style.width = '0%';
         }
 
-        function setProgress(pct, title, detail) {
+        function setProgress(pct, title, detail, detailHTML) {
             document.getElementById('dl-progress').hidden = false;
             document.getElementById('dl-bar-fill').style.width = Math.max(2, Math.min(100, pct)) + '%';
             document.getElementById('dl-title').textContent = title;
-            document.getElementById('dl-detail').textContent = detail || '';
+            const detailEl = document.getElementById('dl-detail');
+            if (detailHTML) {
+                detailEl.innerHTML = detailHTML;
+            } else {
+                detailEl.textContent = detail || '';
+            }
+        }
+
+        function isInAppBrowser() {
+            return /(Twitter|FBAN|FBAV|Instagram|BytedanceWebview|TikTok|Line)/i.test(navigator.userAgent || '');
         }
 
         function formatETA(sec) {
@@ -668,13 +677,24 @@
             let restartedOn404 = false;
             while (activeJob === myJob) {
                 if (job.status === 'done') {
-                    setProgress(100, 'Done! Saving to your device.', 'Check your browser downloads.');
+                    const fileURL = '/download/file?id=' + encodeURIComponent(job.id);
+                    const linkHTML = `<a class="dl-fallback-link" href="${escHtml(fileURL)}" download>Save file</a>`;
+                    if (isInAppBrowser()) {
+                        setProgress(100, 'File ready!', '', `In-app browsers often block downloads. Tap <strong>⋮ → Open in Browser</strong> or ${linkHTML}.`);
+                    } else {
+                        setProgress(100, 'Download started!', '', `Check your downloads folder, or ${linkHTML} if it did not start.`);
+                        setTimeout(() => {
+                            if (!activeJob && !document.getElementById('dl-progress').classList.contains('error')) {
+                                document.getElementById('dl-progress').hidden = true;
+                            }
+                        }, 10000);
+                    }
                     document.getElementById('dl-cancel').hidden = true;
                     activeJobID = null;
                     label.textContent = 'Download';
                     btn.classList.remove('busy');
                     activeJob = null;
-                    window.location.href = '/download/file?id=' + encodeURIComponent(job.id);
+                    window.location.href = fileURL;
                     return;
                 }
                 if (job.status === 'failed') return fail(job.error || 'Download failed. Please try again.');
