@@ -1121,6 +1121,21 @@ body {
   word-break: break-word;
 }
 
+.supporter-reply {
+  margin-top: 4px;
+  padding-left: 10px;
+  border-left: 2px solid rgba(220, 38, 38, 0.45);
+  font-size: 0.83rem;
+  line-height: 1.5;
+  color: #71717a;
+  word-break: break-word;
+}
+
+.supporter-reply-author {
+  color: #d4d4d8;
+  font-weight: 600;
+}
+
 @media (max-width: 780px) {
   .community-row {
     grid-template-columns: minmax(0, 1fr);

@@ -30,7 +30,7 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="SaveIt" />
-    <link rel="stylesheet" href="/static/style.css?v=15" />
+    <link rel="stylesheet" href="/static/style.css?v=16" />
     <style>
         .input-inner {
             display: flex;
@@ -850,12 +850,14 @@
                     const smiles = Number(item.smile_count) || 0;
                     const smilesLabel = smiles > 0 ? `${smiles} ${smiles === 1 ? 'smile' : 'smiles'}` : '';
                     const msg = (item.message || '').trim();
+                    const reply = (item.creator_reply || '').trim();
                     return `<div class="supporter-item">
                         <div class="supporter-head">
                             <span class="supporter-name">${escHtml(name)}</span>
                             ${smilesLabel ? `<span class="supporter-smiles">${escHtml(smilesLabel)}</span>` : ''}
                         </div>
                         ${msg ? `<p class="supporter-msg">${escHtml(msg)}</p>` : ''}
+                        ${reply ? `<div class="supporter-reply"><span class="supporter-reply-author">Samuel:</span> ${escHtml(reply)}</div>` : ''}
                     </div>`;
                 }).join('');
                 section.hidden = false;
