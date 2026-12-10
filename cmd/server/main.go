@@ -152,7 +152,12 @@ func concurrencyLimits() (downloads, info int) {
 	limitMB := memoryLimitMB()
 	downloads, info = 2, 2
 	if limitMB > 0 {
-		budget := int((limitMB - 80) / perProcessMB)
+		baseMB := int64(80)
+		if v := strings.ToLower(strings.TrimSpace(os.Getenv("YTDLP_POT_DISABLED"))); v != "true" && v != "1" && v != "yes" {
+			// The background bgutil Deno PO-token server uses ~150-160 MB.
+			baseMB += 160
+		}
+		budget := int((limitMB - baseMB) / perProcessMB)
 		if budget < 2 {
 			budget = 2
 			log.Printf("WARNING: only %d MB of memory; YouTube lookups need ~%d MB each. Use at least 512 MB.", limitMB, perProcessMB)
