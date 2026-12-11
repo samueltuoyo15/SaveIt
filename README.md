@@ -249,12 +249,14 @@ A direct video stream (e.g., `video/mp4` content) which triggers a file download
 
 ## Contributing
 
-We welcome contributions to SaveIt! If you want to help out:
+We welcome clean, fast, zero-slop contributions to SaveIt! Read [CONTRIBUTING.md](https://github.com/samueltuoyo15/SaveIt/blob/main/CONTRIBUTING.md) first.
+
+> **Help Wanted (Chrome Extension):** We are currently looking for contributors to build a lightweight, blazing-fast Manifest V3 Chromium extension so users can download videos without leaving the page. Pick up [Issue #2](https://github.com/samueltuoyo15/SaveIt/issues/2) if you want to build it!
 
 1.  Fork the repository.
 2.  Create a new branch for your feature or bugfix: `git checkout -b feature/your-feature`.
 3.  Commit your changes with a clear message: `git commit -m "feat: your change"`.
-4.  Push your branch and open a Pull Request.
+4.  Verify `go test ./...` passes, push your branch, and open a Pull Request.
 
 ## License
 

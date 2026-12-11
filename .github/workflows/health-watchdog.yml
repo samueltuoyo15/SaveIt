@@ -1,0 +1,55 @@
+name: SaveIt Health Watchdog
+
+on:
+  schedule:
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: saveit-health-watchdog
+  cancel-in-progress: false
+
+jobs:
+  check-and-recover:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check SaveIt health endpoint
+        id: health
+        run: |
+          URL="https://saveit.pxxl.pro/health"
+          if curl -fsS --max-time 10 "$URL" >/dev/null 2>&1; then
+            echo "healthy=true" >> "$GITHUB_OUTPUT"
+            echo "SaveIt is healthy."
+            exit 0
+          fi
+
+          echo "First health check failed; retrying in 15s..."
+          sleep 15
+
+          if curl -fsS --max-time 10 "$URL" >/dev/null 2>&1; then
+            echo "healthy=true" >> "$GITHUB_OUTPUT"
+            echo "SaveIt recovered on retry."
+            exit 0
+          fi
+
+          echo "healthy=false" >> "$GITHUB_OUTPUT"
+          echo "SaveIt is unreachable after 2 checks."
+
+      - name: Trigger Pxxl redeploy when down
+        if: steps.health.outputs.healthy != 'true'
+        env:
+          PXXL_API_KEY: ${{ secrets.PXXL_API_KEY }}
+          PXXL_PROJECT_ID: ${{ secrets.PXXL_PROJECT_ID }}
+        run: |
+          if [ -z "$PXXL_API_KEY" ] || [ -z "$PXXL_PROJECT_ID" ]; then
+            echo "Missing PXXL_API_KEY or PXXL_PROJECT_ID repository secret."
+            exit 1
+          fi
+
+          curl -fsS -X POST \
+            "https://gateway.pxxl.dev/api/v3/projects/${PXXL_PROJECT_ID}/redeploy" \
+            -H "Authorization: Bearer ${PXXL_API_KEY}" \
+            -H "Content-Type: application/json" \
+            -d '{"useBuildCache": true}'
+          echo ""
+          echo "Triggered Pxxl redeploy for project ${PXXL_PROJECT_ID}."
