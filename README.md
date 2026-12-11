@@ -22,6 +22,7 @@ cd SaveIt
 This is the easiest way to run SaveIt, as it handles all dependencies like Redis and `yt-dlp`.
 
 ```bash
+cp .env.example .env
 docker compose up --build -d
 ```
 
@@ -32,8 +33,12 @@ Once the containers are running, you can access the application in your browser 
 If you prefer to run it directly, you'll need Go 1.24+, `yt-dlp`, `ffmpeg`, and a running Redis instance installed on your system.
 
 1.  **Install Dependencies**: Ensure you have Go 1.24+, `yt-dlp`, and `ffmpeg` installed.
-2.  **Start Redis**: Make sure your Redis server is running.
-3.  **Run the application**:
+2.  **Configure Environment**: Copy `.env.example` to `.env` and fill in any optional values (like `YTDLP_PROXY_URL` for YouTube):
+    ```bash
+    cp .env.example .env
+    ```
+3.  **Start Redis**: Make sure your Redis server is running.
+4.  **Run the application**:
     ```bash
     go run ./cmd/server/main.go
     ```
