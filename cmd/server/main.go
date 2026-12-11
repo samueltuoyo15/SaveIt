@@ -166,10 +166,13 @@ func concurrencyLimits() (downloads, info int) {
 			budget = 12
 		}
 		info = budget / 3
-		if info < 1 {
-			info = 1
+		if info < 2 {
+			info = 2
 		}
 		downloads = budget - info
+		if downloads < 3 {
+			downloads = 3
+		}
 	}
 	downloads = envInt("MAX_CONCURRENT_DOWNLOADS", downloads)
 	info = envInt("MAX_CONCURRENT_INFO", info)

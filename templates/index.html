@@ -601,7 +601,7 @@
         // The server fetches the file first, then the browser downloads it from us,
         // so explain that instead of showing raw numbers.
         function describe(job, merged) {
-            if (job.status === 'queued') return ['Waiting in line...', 'Other downloads are running. Yours starts shortly.'];
+            if (job.status === 'queued') return ['Starting...', 'It will save to your device automatically.'];
             if (selectedFormatID && selectedFormatID.startsWith('photo-')) {
                 if (job.phase === 'merging' || selectedFormatID === 'photo-all-zip') {
                     return ['Almost done...', 'Packaging photos into a ZIP archive.'];
