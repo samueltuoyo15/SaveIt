@@ -33,7 +33,7 @@ Once the containers are running, you can access the application in your browser 
 If you prefer to run it directly, you'll need Go 1.24+, `yt-dlp`, `ffmpeg`, and a running Redis instance installed on your system.
 
 1.  **Install Dependencies**: Ensure you have Go 1.24+, `yt-dlp`, and `ffmpeg` installed.
-2.  **Configure Environment**: Copy `.env.example` to `.env` and fill in any optional values (like `YTDLP_PROXY_URL` for YouTube):
+2.  **Configure Environment**: Copy `.env.example` to `.env` (when running locally on your own machine, you do **not** need a residential proxy; leave `YTDLP_PROXY_URL` empty):
     ```bash
     cp .env.example .env
     ```
