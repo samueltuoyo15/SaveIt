@@ -116,18 +116,10 @@ func FetchInfo(ctx context.Context, videoURL string) ([]byte, error) {
 	return execFetchInfo(ctx, videoURL, proxy)
 }
 
-func maxFilesize() string {
-	if v := strings.TrimSpace(os.Getenv("YTDLP_MAX_FILESIZE")); v != "" {
-		return v
-	}
-	return "500M"
-}
-
 // DownloadArgs builds the yt-dlp arguments for a background download job.
 func DownloadArgs(videoURL, formatID, outTemplate string, useProxy bool) []string {
 	args := []string{
 		"-f", formatID,
-		"--max-filesize", maxFilesize(),
 		"--concurrent-fragments", concurrentFragments(),
 		"--no-mtime",
 		"--retries", "5",
@@ -169,8 +161,6 @@ func CleanError(line string) string {
 		return "This video is age-restricted and can't be downloaded."
 	case strings.Contains(lower, "requested format is not available"):
 		return "That quality is no longer available. Fetch the formats again and pick another."
-	case strings.Contains(lower, "max-filesize"), strings.Contains(lower, "larger than max"):
-		return "This file exceeds the maximum allowed download size. Pick a lower quality."
 	case strings.Contains(lower, "unavailable"), strings.Contains(lower, "removed"), strings.Contains(lower, "404"):
 		return "This video is unavailable or has been removed."
 	}
