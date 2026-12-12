@@ -18,7 +18,6 @@ import (
 var (
 	formatIDRegex = regexp.MustCompile(`^[a-zA-Z0-9+_-]{1,64}$`)
 	jobIDRegex    = regexp.MustCompile(`^[a-f0-9]{24}$`)
-	unsafeName    = regexp.MustCompile(`[/\\?%*:|"<>\x00-\x1f]`)
 )
 
 // StartDownload: POST /api/download {url, format, title} -> job snapshot.
@@ -47,7 +46,7 @@ func (h *Handler) StartDownload(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid format")
 		return
 	}
-	job := h.Jobs.Start(req.URL, req.Format, sanitizeTitle(req.Title))
+	job := h.Jobs.Start(req.URL, req.Format, utils.SanitizeTitle(req.Title))
 	log.Printf("[download] start job=%s url=%s format=%s title=%q ip=%s", job.ID, req.URL, req.Format, req.Title, clientIP)
 	writeJSON(w, http.StatusAccepted, job.Snapshot())
 }
@@ -140,17 +139,6 @@ var mediaTypes = map[string]string{
 	".png":  "image/png",
 	".webp": "image/webp",
 	".zip":  "application/zip",
-}
-
-func sanitizeTitle(t string) string {
-	t = strings.TrimSpace(unsafeName.ReplaceAllString(t, "-"))
-	if r := []rune(t); len(r) > 120 {
-		t = string(r[:120])
-	}
-	if t == "" {
-		t = "video"
-	}
-	return t
 }
 
 // contentDisposition sets an ASCII fallback plus an RFC 5987 UTF-8 filename.

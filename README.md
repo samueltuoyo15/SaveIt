@@ -54,6 +54,14 @@ Using SaveIt is straightforward:
 3.  **Select Quality**: Choose your preferred video resolution, audio-only track, single photo, or **All Photos (ZIP)** archive from the options presented.
 4.  **Download**: Click the 'Download' button, and your file will start downloading directly to your device.
 
+### Telegram Bot (Optional)
+
+SaveIt includes an optional Telegram bot that shares the same lookup cache, format picker, and download queue as the web app.
+
+1. Create a bot with [@BotFather](https://t.me/BotFather) and set `TELEGRAM_BOT_TOKEN` in `.env` (leave it empty to keep the bot disabled).
+2. Optionally set `PUBLIC_BASE_URL` (for example `https://saveit.example.com`) so files over Telegram's 50 MB upload limit get a temporary `/download/file` link instead.
+3. Open a private chat with your bot, send any supported link, and tap a format to receive the video, audio, or photo directly in the chat.
+
 ## Features
 
 *   **Wide Platform Support**: SaveIt downloads videos, audios, and photos from major platforms, including YouTube, TikTok, Instagram, Twitter / X, Facebook, LinkedIn, and Twitch, powered by `yt-dlp` and `gallery-dl`.
@@ -251,6 +259,8 @@ A direct video stream (e.g., `video/mp4` content) which triggers a file download
 | `YTDLP_COOKIES_B64` | (not set) | Base64 of a YouTube `cookies.txt` (throwaway account). Fixes "Sign in to confirm you're not a bot" on server IPs. Or use `YTDLP_COOKIES_FILE` with a path. |
 | `YTDLP_PROXY_URL` | (not set) | Optional residential or ISP HTTP proxy URL for YouTube and fallback metadata/media requests when datacenter IPs are blocked. |
 | `YTDLP_PROXY_DOWNLOADS` | `false` | Optional boolean (`true`/`false`). Set to `true` to also route video file downloads through the proxy. |
+| `TELEGRAM_BOT_TOKEN` | (not set) | Optional Telegram Bot API token from `@BotFather`. When unset, the bot does not start. |
+| `PUBLIC_BASE_URL` | (not set) | Optional public base URL of this SaveIt instance (e.g. `https://saveit.example.com`) used by the Telegram bot to link files larger than 50 MB. |
 
 ## Contributing
 

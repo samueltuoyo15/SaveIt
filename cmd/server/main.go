@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"log"
 	"net/http"
 	"os"
@@ -13,6 +14,7 @@ import (
 	"Saveit/internal/cache"
 	"Saveit/internal/handlers"
 	"Saveit/internal/jobs"
+	"Saveit/internal/telegram"
 	"Saveit/internal/ytdlp"
 	"Saveit/utils"
 
@@ -40,11 +42,13 @@ func main() {
 
 	maxDownloads, maxInfo := concurrencyLimits()
 
+	downloadTTL := time.Duration(envInt("DOWNLOAD_TTL_MIN", 10)) * time.Minute
+
 	jobManager, err := jobs.NewManager(jobs.Config{
 		Dir:           envStr("DOWNLOAD_DIR", filepath.Join(os.TempDir(), "saveit")),
 		MaxConcurrent: maxDownloads,
 		JobTimeout:    time.Duration(envInt("DOWNLOAD_TIMEOUT_MIN", 45)) * time.Minute,
-		TTL:           time.Duration(envInt("DOWNLOAD_TTL_MIN", 10)) * time.Minute,
+		TTL:           downloadTTL,
 		AbandonAfter:  2 * time.Minute,
 		MaxDiskBytes:  int64(envInt("DOWNLOAD_MAX_DISK_MB", 512)) << 20,
 		OnComplete: func(mediaURL, format string, size int64) {
@@ -60,6 +64,17 @@ func main() {
 	ytdlp.StartPOTServer()
 
 	h := handlers.New(redisCache, jobManager, maxInfo)
+
+	if token := os.Getenv("TELEGRAM_BOT_TOKEN"); token != "" {
+		bot := telegram.New(telegram.Config{
+			Token:         token,
+			PublicBaseURL: os.Getenv("PUBLIC_BASE_URL"),
+			Lookup:        h.Lookup,
+			Downloads:     telegram.Jobs(jobManager),
+			TTL:           downloadTTL,
+		})
+		go bot.Run(context.Background())
+	}
 	mux := http.NewServeMux()
 
 	mux.Handle("/static/", withCacheControl("public, max-age=604800", http.StripPrefix("/static/", http.FileServer(http.Dir("static")))))
