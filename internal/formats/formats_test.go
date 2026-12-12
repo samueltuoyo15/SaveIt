@@ -2,6 +2,7 @@ package formats
 
 import (
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 
@@ -218,5 +219,27 @@ func TestParseLinkedInUnknownHeight(t *testing.T) {
 	}
 	if info.Formats[0].FormatID != "1" || !info.Formats[0].HasVideo || !info.Formats[0].HasAudio {
 		t.Errorf("expected highest-bitrate format 1 with video+audio, got %+v", info.Formats[0])
+	}
+}
+
+func TestParseInfoBlocksActiveLiveStream(t *testing.T) {
+	livePayload, _ := json.Marshal(map[string]any{
+		"id": "live1", "title": "Ongoing Stream", "is_live": true, "live_status": "is_live",
+		"formats": []map[string]any{
+			{"format_id": "95", "ext": "mp4", "height": 720, "vcodec": "avc1", "acodec": "mp4a"},
+		},
+	})
+	if _, err := ParseInfo(livePayload); !errors.Is(err, ErrLiveStream) {
+		t.Fatalf("expected ErrLiveStream for active live stream, got %v", err)
+	}
+
+	vodPayload, _ := json.Marshal(map[string]any{
+		"id": "vod1", "title": "Finished Stream", "is_live": false, "live_status": "was_live",
+		"formats": []map[string]any{
+			{"format_id": "22", "ext": "mp4", "height": 720, "vcodec": "avc1", "acodec": "mp4a"},
+		},
+	})
+	if info, err := ParseInfo(vodPayload); err != nil || len(info.Formats) == 0 {
+		t.Fatalf("expected finished was_live stream to succeed, got err=%v info=%+v", err, info)
 	}
 }

@@ -2,6 +2,7 @@ package formats
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"regexp"
 	"sort"
@@ -9,6 +10,9 @@ import (
 
 	"Saveit/internal/gallerydl"
 )
+
+// ErrLiveStream is returned when yt-dlp metadata indicates an active livestream.
+var ErrLiveStream = errors.New("Livestreams can't be downloaded while they are live. Try again after the stream ends.")
 
 type rawFormat struct {
 	FormatID       string  `json:"format_id"`
@@ -30,6 +34,8 @@ type rawInfo struct {
 	Uploader   string      `json:"uploader"`
 	Thumbnail  string      `json:"thumbnail"`
 	WebpageURL string      `json:"webpage_url"`
+	IsLive     bool        `json:"is_live"`
+	LiveStatus string      `json:"live_status"`
 	Formats    []rawFormat `json:"formats"`
 }
 
@@ -176,6 +182,9 @@ func ParseInfo(data []byte) (*VideoInfo, error) {
 	var raw rawInfo
 	if err := json.Unmarshal(data, &raw); err != nil {
 		return nil, err
+	}
+	if raw.IsLive || raw.LiveStatus == "is_live" {
+		return nil, ErrLiveStream
 	}
 
 	var videoOnly, audioOnly, combined []rawFormat

@@ -3,6 +3,7 @@ package handlers
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log"
 	"net/http"
 	"strings"
@@ -123,6 +124,10 @@ func (h *Handler) fetchInfoOnce(url string) ([]byte, error) {
 	}
 	info, err := formats.ParseInfo(raw)
 	if err != nil {
+		if errors.Is(err, formats.ErrLiveStream) {
+			c.err = err
+			return nil, err
+		}
 		c.err = infoError("Could not read this video's details. Please try again.")
 		return nil, c.err
 	}
