@@ -17,6 +17,8 @@ someone (including future you) might want to undo.
 | 0009 | [Monitoring with Pxxl only, no status page](0009-monitoring-with-pxxl-only.md) | Accepted |
 | 0010 | [yt-dlp auto-update and YouTube cookies](0010-ytdlp-auto-update-and-cookies.md) | Accepted |
 | 0011 | [Lightweight Redis download stats](0011-redis-download-stats.md)    | Accepted |
+| 0012 | [Progressive Web App (PWA) support](0012-pwa-support.md)            | Accepted |
+| 0013 | [Opt-in Telegram bot front end](0013-telegram-bot.md)               | Accepted |
 
 ## Template
 

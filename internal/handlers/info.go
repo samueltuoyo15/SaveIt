@@ -43,38 +43,47 @@ func (h *Handler) VideoInfo(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Only successful results are cached, so a failed fetch is retried next time.
-	// Bump the version whenever the response shape or format selection changes,
-	// so stale cached results are not served after a deploy.
-	cacheKey := "info:v6:" + req.URL
-	if cached, ok := h.Cache.Get(cacheKey); ok {
-		log.Printf("[info] cache hit url=%s ip=%s", req.URL, clientIP)
-		w.Header().Set("X-Cache", "HIT")
-		w.Header().Set("Content-Type", "application/json")
-		w.Write(cached)
-		return
-	}
-
-	url := req.URL
 	start := time.Now()
-	resp, err := h.fetchInfoOnce(url)
+	resp, hit, err := h.Lookup(req.URL)
 	if err != nil {
 		// Not 502: proxies (Cloudflare, the host's gateway) treat 502 as "server down"
 		// and replace our message with their own error page.
-		log.Printf("[info] fetch failed url=%s: %v (took %v) ip=%s", url, err, time.Since(start).Round(time.Millisecond), clientIP)
+		log.Printf("[info] fetch failed url=%s: %v (took %v) ip=%s", req.URL, err, time.Since(start).Round(time.Millisecond), clientIP)
 		writeError(w, http.StatusUnprocessableEntity, err.Error())
 		return
 	}
-	log.Printf("[info] fetch success url=%s (took %v) ip=%s", url, time.Since(start).Round(time.Millisecond), clientIP)
+	if hit {
+		log.Printf("[info] cache hit url=%s ip=%s", req.URL, clientIP)
+		w.Header().Set("X-Cache", "HIT")
+	} else {
+		log.Printf("[info] fetch success url=%s (took %v) ip=%s", req.URL, time.Since(start).Round(time.Millisecond), clientIP)
+		w.Header().Set("X-Cache", "MISS")
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Write(resp)
+}
+
+// Lookup returns the formats JSON /api/info serves for a supported URL. The
+// Telegram bot calls it too, so both share the cache, the single-flight
+// dedupe and the infoSlots cap.
+func (h *Handler) Lookup(url string) (resp []byte, cacheHit bool, err error) {
+	// Only successful results are cached, so a failed fetch is retried next time.
+	// Bump the version whenever the response shape or format selection changes,
+	// so stale cached results are not served after a deploy.
+	cacheKey := "info:v6:" + url
+	if cached, ok := h.Cache.Get(cacheKey); ok {
+		return cached, true, nil
+	}
+	resp, err = h.fetchInfoOnce(url)
+	if err != nil {
+		return nil, false, err
+	}
 	ttl := 30 * time.Minute
 	if isPinnedSample(url) {
 		ttl = 30 * 24 * time.Hour
 	}
 	h.Cache.Set(cacheKey, resp, ttl)
-
-	w.Header().Set("X-Cache", "MISS")
-	w.Header().Set("Content-Type", "application/json")
-	w.Write(resp)
+	return resp, false, nil
 }
 
 // fetchInfoOnce collapses concurrent requests for the same URL into a single
