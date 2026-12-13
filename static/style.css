@@ -953,9 +953,16 @@ body {
   max-width: 1040px;
   padding: 8px 20px 44px;
   display: flex;
+  flex-wrap: wrap;
+  gap: 10px 14px;
   justify-content: center;
   align-items: center;
   margin-top: auto;
+}
+
+.footer-sep {
+  color: rgba(255, 255, 255, 0.22);
+  font-size: 0.85rem;
 }
 
 .footer-link {
