@@ -1059,6 +1059,8 @@ body {
   width: 100%;
   height: 272px;
   border: none;
+  border-radius: 16px;
+  overflow: hidden;
   background: transparent;
   display: block;
 }
