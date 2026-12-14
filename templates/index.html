@@ -962,10 +962,11 @@
                 ytPlayerReady = false;
                 ytPlayer = new YT.Player('clip-yt-player', {
                     videoId: ytID,
-                    playerVars: { rel: 0, modestbranding: 1, playsinline: 1 },
+                    playerVars: { autoplay: 1, mute: 1, rel: 0, modestbranding: 1, playsinline: 1 },
                     events: {
                         onReady: () => {
                             ytPlayerReady = true;
+                            try { ytPlayer.mute(); } catch (_) { }
                             playClipSegment();
                         },
                         onStateChange: (ev) => {
