@@ -30,7 +30,7 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="SaveIt" />
-    <link rel="stylesheet" href="/static/style.css?v=21" />
+    <link rel="stylesheet" href="/static/style.css?v=22" />
     <style>
         .input-inner {
             display: flex;
@@ -353,13 +353,21 @@
                                 onclick="toggleClipPreview()" aria-expanded="false" hidden>Preview video</button>
                         </div>
                         <div class="clip-inputs" id="clip-inputs" hidden>
+                            <div class="clip-preview" id="clip-preview" hidden>
+                                <div class="clip-player-wrap"><div id="clip-yt-player"></div></div>
+                                <div class="clip-preview-actions">
+                                    <button type="button" class="clip-mark-btn" onclick="playClipSegment()">Play clip</button>
+                                    <button type="button" class="clip-mark-btn" onclick="markClipFromPlayer('start')">Set Start</button>
+                                    <button type="button" class="clip-mark-btn" onclick="markClipFromPlayer('end')">Set End</button>
+                                </div>
+                            </div>
                             <div class="clip-timeline" id="clip-timeline" hidden>
                                 <div class="clip-track">
                                     <div class="clip-track-fill" id="clip-track-fill"></div>
                                     <input type="range" id="clip-range-start" class="clip-range" min="0" max="100"
-                                        value="0" aria-label="Clip start slider" oninput="onClipSlider('start')">
+                                        value="0" aria-label="Clip start slider" oninput="onClipSlider('start')" onchange="onClipSliderCommit('start')">
                                     <input type="range" id="clip-range-end" class="clip-range" min="0" max="100"
-                                        value="30" aria-label="Clip end slider" oninput="onClipSlider('end')">
+                                        value="30" aria-label="Clip end slider" oninput="onClipSlider('end')" onchange="onClipSliderCommit('end')">
                                 </div>
                                 <div class="clip-scale">
                                     <span>0:00</span>
@@ -375,13 +383,6 @@
                                     autocomplete="off" aria-label="Clip end time">
                             </div>
                             <span class="clip-hint" id="clip-hint" role="alert"></span>
-                            <div class="clip-preview" id="clip-preview" hidden>
-                                <div class="clip-player-wrap"><div id="clip-yt-player"></div></div>
-                                <div class="clip-preview-actions">
-                                    <button type="button" class="clip-mark-btn" onclick="markClipFromPlayer('start')">Set Start</button>
-                                    <button type="button" class="clip-mark-btn" onclick="markClipFromPlayer('end')">Set End</button>
-                                </div>
-                            </div>
                         </div>
                     </div>
 
@@ -682,7 +683,37 @@
 
         let clipPreviewOpen = false;
         let ytPlayer = null;
+        let ytPlayerReady = false;
         let ytApiLoading = false;
+        let clipSeekTimer = null;
+        let clipPlayWatcher = null;
+
+        function stopClipPlayWatcher() {
+            if (clipPlayWatcher) {
+                clearInterval(clipPlayWatcher);
+                clipPlayWatcher = null;
+            }
+        }
+
+        function seekClipPreview(sec, autoPlay, immediate) {
+            if (!clipPreviewOpen || !ytPlayer || !ytPlayerReady || typeof ytPlayer.seekTo !== 'function') return;
+            const run = () => {
+                stopClipPlayWatcher();
+                try {
+                    ytPlayer.seekTo(sec, true);
+                    if (autoPlay && typeof ytPlayer.playVideo === 'function') {
+                        ytPlayer.playVideo();
+                    }
+                } catch (_) { }
+            };
+            if (immediate) {
+                clearTimeout(clipSeekTimer);
+                run();
+                return;
+            }
+            clearTimeout(clipSeekTimer);
+            clipSeekTimer = setTimeout(run, 120);
+        }
 
         function extractYouTubeID(rawURL) {
             try {
@@ -699,11 +730,17 @@
         }
 
         function destroyClipPlayer() {
+            stopClipPlayWatcher();
+            clearTimeout(clipSeekTimer);
             clipPreviewOpen = false;
+            ytPlayerReady = false;
             const preview = document.getElementById('clip-preview');
             const btn = document.getElementById('clip-preview-btn');
             if (preview) preview.hidden = true;
-            if (btn) btn.setAttribute('aria-expanded', 'false');
+            if (btn) {
+                btn.setAttribute('aria-expanded', 'false');
+                btn.textContent = 'Preview video';
+            }
             if (ytPlayer && typeof ytPlayer.destroy === 'function') {
                 try { ytPlayer.destroy(); } catch (_) { }
             }
@@ -796,10 +833,44 @@
             if (eEl) { eEl.value = formatClock(e); eEl.classList.remove('invalid'); }
             syncClipTimeline(s, e, duration);
             setClipHint(defaultClipHint(), false);
+            seekClipPreview(which === 'start' ? s : e, false, false);
             if (!activeJob) resetDownloadUI();
         }
 
-        function validateClipLive() {
+        function onClipSliderCommit(which) {
+            const s = parseInt(document.getElementById('clip-range-start').value, 10) || 0;
+            const e = parseInt(document.getElementById('clip-range-end').value, 10) || 0;
+            if (which === 'start') {
+                seekClipPreview(s, true, true);
+                startClipEndWatcher(e);
+            } else {
+                seekClipPreview(e, false, true);
+            }
+        }
+
+        function startClipEndWatcher(endSec) {
+            stopClipPlayWatcher();
+            if (!clipPreviewOpen || !ytPlayer || !ytPlayerReady || !(endSec > 0)) return;
+            clipPlayWatcher = setInterval(() => {
+                if (!ytPlayer || !ytPlayerReady || typeof ytPlayer.getCurrentTime !== 'function') {
+                    stopClipPlayWatcher();
+                    return;
+                }
+                if (ytPlayer.getCurrentTime() >= endSec) {
+                    try { ytPlayer.pauseVideo(); } catch (_) { }
+                    stopClipPlayWatcher();
+                }
+            }, 250);
+        }
+
+        function playClipSegment() {
+            const state = readClip();
+            if (!state.ok || !state.clip) return;
+            seekClipPreview(state.clip.start, true, true);
+            startClipEndWatcher(state.clip.end);
+        }
+
+        function validateClipLive(editedID) {
             const sEl = document.getElementById('clip-start');
             const eEl = document.getElementById('clip-end');
             if (!sEl || !eEl) return;
@@ -828,6 +899,7 @@
                     return;
                 }
                 if (duration > 1) syncClipTimeline(start, end, duration);
+                if (editedID) seekClipPreview(editedID === 'clip-start' ? start : end, false, false);
             }
             setClipHint(defaultClipHint(), false);
         }
@@ -870,18 +942,38 @@
             clipPreviewOpen = typeof force === 'boolean' ? force : !clipPreviewOpen;
             preview.hidden = !clipPreviewOpen;
             btn.setAttribute('aria-expanded', String(clipPreviewOpen));
+            btn.textContent = clipPreviewOpen ? 'Hide preview' : 'Preview video';
             if (!clipPreviewOpen) {
-                if (ytPlayer && typeof ytPlayer.pauseVideo === 'function') {
+                stopClipPlayWatcher();
+                if (ytPlayer && ytPlayerReady && typeof ytPlayer.pauseVideo === 'function') {
                     try { ytPlayer.pauseVideo(); } catch (_) { }
                 }
                 return;
             }
             const ytID = currentInfo && extractYouTubeID(currentInfo.url || '');
-            if (!ytID || ytPlayer) return;
+            if (!ytID) return;
+            if (ytPlayer) {
+                const state = readClip();
+                if (state.ok && state.clip) seekClipPreview(state.clip.start, false, true);
+                return;
+            }
             const createPlayer = () => {
+                ytPlayerReady = false;
                 ytPlayer = new YT.Player('clip-yt-player', {
                     videoId: ytID,
                     playerVars: { rel: 0, modestbranding: 1, playsinline: 1 },
+                    events: {
+                        onReady: () => {
+                            ytPlayerReady = true;
+                            const state = readClip();
+                            if (state.ok && state.clip) seekClipPreview(state.clip.start, false, true);
+                        },
+                        onStateChange: (ev) => {
+                            if (window.YT && ev.data === YT.PlayerState.PAUSED) {
+                                stopClipPlayWatcher();
+                            }
+                        },
+                    },
                 });
             };
             if (window.YT && window.YT.Player) {
@@ -1340,7 +1432,7 @@
         ['clip-start', 'clip-end'].forEach(id => {
             const el = document.getElementById(id);
             if (el) el.addEventListener('input', () => {
-                validateClipLive();
+                validateClipLive(id);
                 if (!activeJob) resetDownloadUI();
             });
         });
