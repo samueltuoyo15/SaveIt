@@ -51,7 +51,7 @@ Using SaveIt is straightforward:
 
 1.  **Paste your link**: Just copy a video, audio, or photo link from any of the supported platforms (YouTube, TikTok, Instagram, Twitter / X, Facebook, LinkedIn, Twitch, etc.) and paste it into the input field on the homepage.
 2.  **Get Formats**: Click the 'Get Formats' button. The app will fetch the media details and available **Video**, **Audio**, **Captions**, or **Photos** options.
-3.  **Select Quality**: Choose your preferred video resolution, audio-only track, caption language, single photo, or **All Photos (ZIP)** archive from the options presented.
+3.  **Select Quality**: Choose your preferred video resolution, audio-only track, caption language, single photo, or **All Photos (ZIP)** archive from the options presented. Tick **Clip to a time range** to save only the part you need.
 4.  **Download**: Click the 'Download' button, and your file will start downloading directly to your device.
 
 ### Telegram Bot (Optional)
@@ -67,6 +67,7 @@ SaveIt includes an optional Telegram bot that shares the same lookup cache, form
 *   **Wide Platform Support**: SaveIt downloads videos, audios, and photos from major platforms, including YouTube, TikTok, Instagram, Twitter / X, Facebook, LinkedIn, and Twitch, powered by `yt-dlp` and `gallery-dl`.
 *   **Audio Extraction & Photo Galleries**: Extract clean audio-only tracks (M4A, MP3, WebM/Opus) from any video, or paste photo posts and multi-image carousels to download original images individually or packaged together as a single ZIP archive.
 *   **Captions (SRT)**: Download human-written or auto-generated caption tracks as SRT files. The original language and English are listed first, so the right track is one tap away.
+*   **Clip to a Time Range**: Download only the part you need. Tick "Clip to a time range", enter a start and end time, and just that segment is fetched and saved.
 *   **Video Format Selection**: After pasting a URL, the application quickly presents you with various video and audio quality options, allowing you to choose the exact format you need.
     ```mermaid
     sequenceDiagram
@@ -183,6 +184,7 @@ SaveIt exposes two main API endpoints for fetching video information and initiat
   "author": "RickAstley",
   "thumbnail": "https://i.ytimg.com/vi/dQw4w9WgXcQ/hq720.jpg",
   "url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+  "duration": 213,
   "formats": [
     {
       "format_id": "22",
@@ -228,6 +230,26 @@ SaveIt exposes two main API endpoints for fetching video information and initiat
 Caption tracks are returned in the `subtitles` array (`format_id` values such as
 `subs-en` or `subs-auto-en`). Passing one of those ids to `/api/download`
 fetches just the SRT file, without downloading any media.
+
+#### POST /api/download
+
+**Description**: Starts a background download job and returns its snapshot. Poll `/api/download/status?id=...` until `status` is `done`, then fetch `/download/file?id=...`.
+
+**Request**:
+```json
+{
+  "url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+  "format": "22",
+  "title": "Rick Astley - Never Gonna Give You Up",
+  "start": 30,
+  "end": 75
+}
+```
+
+*   `start` and `end` (integers, optional): seconds that clip the download to a time range. Omit both for the full file. Clips are only available for video and audio formats.
+
+**Errors**:
+*   `400 Bad Request`: Invalid URL, format, or clip range.
 
 #### GET /download
 

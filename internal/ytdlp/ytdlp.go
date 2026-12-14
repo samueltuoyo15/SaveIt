@@ -116,10 +116,21 @@ func FetchInfo(ctx context.Context, videoURL string) ([]byte, error) {
 	return execFetchInfo(ctx, videoURL, proxy)
 }
 
+// DownloadOpts describes one media download job. Section, when set, is a
+// yt-dlp --download-sections value such as "*30-75" that cuts the output to a
+// time range while downloading.
+type DownloadOpts struct {
+	URL         string
+	FormatID    string
+	OutTemplate string
+	Section     string
+	UseProxy    bool
+}
+
 // DownloadArgs builds the yt-dlp arguments for a background download job.
-func DownloadArgs(videoURL, formatID, outTemplate string, useProxy bool) []string {
+func DownloadArgs(o DownloadOpts) []string {
 	args := []string{
-		"-f", formatID,
+		"-f", o.FormatID,
 		"--concurrent-fragments", concurrentFragments(),
 		"--no-mtime",
 		"--retries", "5",
@@ -129,16 +140,19 @@ func DownloadArgs(videoURL, formatID, outTemplate string, useProxy bool) []strin
 		"--progress",
 		"--progress-delta", "0.5",
 		"--progress-template", progressTemplate,
-		"-o", outTemplate,
+		"-o", o.OutTemplate,
 	}
-	if strings.Contains(formatID, "+") {
+	if o.Section != "" {
+		args = append(args, "--download-sections", o.Section)
+	}
+	if strings.Contains(o.FormatID, "+") {
 		args = append(args, "--merge-output-format", "mp4")
 	}
 	args = append(args, commonArgs()...)
-	if useProxy {
+	if o.UseProxy {
 		args = append(args, proxyArgs()...)
 	}
-	return append(args, "--", videoURL)
+	return append(args, "--", o.URL)
 }
 
 // SubtitleArgs builds yt-dlp arguments for fetching one caption track as SRT.

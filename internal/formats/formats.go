@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"regexp"
 	"sort"
 	"strings"
@@ -42,6 +43,7 @@ type rawInfo struct {
 	IsLive            bool                    `json:"is_live"`
 	LiveStatus        string                  `json:"live_status"`
 	Language          string                  `json:"language"`
+	Duration          float64                 `json:"duration"`
 	Formats           []rawFormat             `json:"formats"`
 	Subtitles         map[string][]rawCaption `json:"subtitles"`
 	AutomaticCaptions map[string][]rawCaption `json:"automatic_captions"`
@@ -75,6 +77,7 @@ type VideoInfo struct {
 	Author     string     `json:"author"`
 	Thumbnail  string     `json:"thumbnail"`
 	URL        string     `json:"url"`
+	Duration   int        `json:"duration,omitempty"` // seconds, 0 when unknown
 	Formats    []Format   `json:"formats"`
 	Subtitles  []Subtitle `json:"subtitles,omitempty"`
 	IsGallery  bool       `json:"is_gallery,omitempty"`
@@ -496,6 +499,7 @@ func ParseInfo(data []byte) (*VideoInfo, error) {
 		Author:    raw.Uploader,
 		Thumbnail: raw.Thumbnail,
 		URL:       raw.WebpageURL,
+		Duration:  int(math.Round(raw.Duration)),
 		Formats:   formats,
 		Subtitles: parseSubtitles(raw),
 	}, nil
