@@ -8,8 +8,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
+
+	"Saveit/internal/formats"
 )
 
 func TestHandleLineParsesProgress(t *testing.T) {
@@ -35,6 +38,10 @@ func TestHandleLineParsesProgress(t *testing.T) {
 	m.handleLine(j, `[Merger] Merging formats into "x.mp4"`)
 	if s := j.Snapshot(); s.Phase != "merging" {
 		t.Fatalf("expected merging phase, got %+v", s)
+	}
+	m.handleLine(j, `[ExtractAudio] Destination: /tmp/x.mp3`)
+	if s := j.Snapshot(); s.Phase != "converting" {
+		t.Fatalf("expected converting phase, got %+v", s)
 	}
 }
 
@@ -230,4 +237,79 @@ func TestClipLabel(t *testing.T) {
 func hexKey(s string) string {
 	sum := sha256.Sum256([]byte(s))
 	return hex.EncodeToString(sum[:])
+}
+
+// Converted audio formats fetch the best audio stream, run ffmpeg and come out
+// as an mp3 or m4a file. Clipping is combined so both options are covered.
+func TestManagerConvertsAudio(t *testing.T) {
+	for _, bin := range []string{"yt-dlp", "ffmpeg", "ffprobe"} {
+		if _, err := exec.LookPath(bin); err != nil {
+			t.Skipf("%s not installed", bin)
+		}
+	}
+	src := t.TempDir()
+	song := filepath.Join(src, "song.mp4")
+	gen := exec.Command("ffmpeg", "-v", "error",
+		"-f", "lavfi", "-i", "testsrc=size=160x120:rate=25",
+		"-f", "lavfi", "-i", "sine=frequency=440:sample_rate=44100",
+		"-t", "4", "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "aac", "-shortest", song)
+	if out, err := gen.CombinedOutput(); err != nil {
+		t.Fatalf("ffmpeg: %v %s", err, out)
+	}
+	srv := httptest.NewServer(http.FileServer(http.Dir(src)))
+	defer srv.Close()
+
+	m, err := NewManager(Config{
+		Dir: filepath.Join(t.TempDir(), "dl"), MaxConcurrent: 1,
+		JobTimeout: time.Minute, TTL: time.Minute, AbandonAfter: time.Minute,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tc := range []struct {
+		format, wantExt, wantCodec string
+	}{
+		{formats.AudioMP3Format, "mp3", "codec_name=mp3"},
+		{formats.AudioM4AFormat, "m4a", "codec_name=aac"},
+	} {
+		t.Run(tc.wantExt, func(t *testing.T) {
+			j := m.StartClip(srv.URL+"/song.mp4", tc.format, "Song", Clip{Start: 1, End: 3})
+
+			deadline := time.Now().Add(60 * time.Second)
+			for {
+				s := j.Snapshot()
+				if s.Status == StatusFailed {
+					t.Fatalf("job failed: %s", s.Error)
+				}
+				if s.Status == StatusDone {
+					break
+				}
+				if time.Now().After(deadline) {
+					t.Fatalf("timed out: %+v", s)
+				}
+				time.Sleep(100 * time.Millisecond)
+			}
+
+			path, name, ok := j.File()
+			if !ok || name != "Song (clip 1s-3s)."+tc.wantExt {
+				t.Fatalf("File() = %q %q %v", path, name, ok)
+			}
+			if filepath.Ext(path) != "."+tc.wantExt {
+				t.Fatalf("converted file has extension %q, want .%s", filepath.Ext(path), tc.wantExt)
+			}
+			probe, err := exec.Command("ffprobe", "-v", "error",
+				"-show_entries", "stream=codec_name,codec_type", "-of", "default=nw=1", path).CombinedOutput()
+			if err != nil {
+				t.Fatalf("ffprobe: %v %s", err, probe)
+			}
+			out := string(probe)
+			if !strings.Contains(out, tc.wantCodec) || !strings.Contains(out, "codec_type=audio") {
+				t.Fatalf("converted output is not %s audio: %s", tc.wantCodec, out)
+			}
+			if strings.Contains(out, "codec_type=video") {
+				t.Fatalf("converted audio still carries video: %s", out)
+			}
+		})
+	}
 }

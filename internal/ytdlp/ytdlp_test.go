@@ -81,3 +81,52 @@ func TestDownloadArgsSection(t *testing.T) {
 		t.Fatalf("url must stay the last argument: %v", clip)
 	}
 }
+
+func TestDownloadArgsAudioConversion(t *testing.T) {
+	t.Setenv("YTDLP_PROXY_URL", "")
+
+	args := DownloadArgs(DownloadOpts{
+		URL: "https://youtu.be/abc", FormatID: "audio-mp3", AudioFormat: "mp3",
+		OutTemplate: "/tmp/out.%(ext)s", Section: "*30-75",
+	})
+	fi := slices.Index(args, "-f")
+	if fi < 0 || fi+1 >= len(args) || args[fi+1] != "bestaudio/best" {
+		t.Fatalf("converted audio must select bestaudio/best, not the synthetic id: %v", args)
+	}
+	for _, want := range []string{"--extract-audio"} {
+		if !slices.Contains(args, want) {
+			t.Fatalf("converted audio must pass %s: %v", want, args)
+		}
+	}
+	ai := slices.Index(args, "--audio-format")
+	if ai < 0 || ai+1 >= len(args) || args[ai+1] != "mp3" {
+		t.Fatalf("--audio-format must carry mp3: %v", args)
+	}
+	qi := slices.Index(args, "--audio-quality")
+	if qi < 0 || qi+1 >= len(args) || args[qi+1] != "0" {
+		t.Fatalf("--audio-quality must be 0 (best): %v", args)
+	}
+	if slices.Contains(args, "--merge-output-format") {
+		t.Fatalf("converted audio must not ask yt-dlp to merge into mp4: %v", args)
+	}
+	if !slices.Contains(args, "--force-keyframes-at-cuts") {
+		t.Fatalf("a clipped conversion must ask for an accurate cut: %v", args)
+	}
+	si := slices.Index(args, "--download-sections")
+	if si < 0 || si+1 >= len(args) || args[si+1] != "*30-75" {
+		t.Fatalf("a clip and a conversion must combine: %v", args)
+	}
+	if args[len(args)-1] != "https://youtu.be/abc" {
+		t.Fatalf("url must stay the last argument: %v", args)
+	}
+
+	plain := DownloadArgs(DownloadOpts{URL: "https://youtu.be/abc", FormatID: "251", OutTemplate: "/tmp/out.%(ext)s"})
+	if slices.Contains(plain, "--extract-audio") || slices.Contains(plain, "--force-keyframes-at-cuts") {
+		t.Fatalf("a native audio stream must not be re-encoded or forced: %v", plain)
+	}
+
+	full := DownloadArgs(DownloadOpts{URL: "https://youtu.be/abc", FormatID: "audio-mp3", AudioFormat: "mp3", OutTemplate: "/tmp/out.%(ext)s"})
+	if slices.Contains(full, "--force-keyframes-at-cuts") {
+		t.Fatalf("an unclipped conversion must not ask yt-dlp to re-encode cuts: %v", full)
+	}
+}

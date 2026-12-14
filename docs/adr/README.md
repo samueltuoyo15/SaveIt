@@ -21,6 +21,7 @@ someone (including future you) might want to undo.
 | 0013 | [Opt-in Telegram bot front end](0013-telegram-bot.md)               | Accepted |
 | 0014 | [Captions as first-class downloads](0014-captions.md)               | Accepted |
 | 0015 | [Clip downloads by time range](0015-clip-downloads.md)              | Accepted |
+| 0017 | [Audio conversion to MP3 and M4A](0017-audio-conversion.md)         | Accepted |
 
 ## Template
 

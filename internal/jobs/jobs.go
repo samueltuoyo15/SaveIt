@@ -374,13 +374,19 @@ func (m *Manager) download(ctx context.Context, j *Job, prefix string) (string, 
 }
 
 func (m *Manager) runYTDLP(ctx context.Context, j *Job, prefix string, useProxy bool) (string, error) {
-	args := ytdlp.DownloadArgs(ytdlp.DownloadOpts{
+	opts := ytdlp.DownloadOpts{
 		URL:         j.url,
 		FormatID:    j.format,
 		OutTemplate: prefix + ".%(ext)s",
 		Section:     j.clip.Section(),
 		UseProxy:    useProxy,
-	})
+	}
+	// Converted audio formats carry no yt-dlp stream id: fetch the best audio
+	// stream and let ffmpeg produce the mp3 or m4a file.
+	if audioFormat, ok := formats.ParseAudioConvertFormat(j.format); ok {
+		opts.AudioFormat = audioFormat
+	}
+	args := ytdlp.DownloadArgs(opts)
 	return m.runProcess(ctx, j, args, func() (string, error) { return findOutput(prefix) })
 }
 
@@ -540,6 +546,11 @@ func (m *Manager) handleLine(j *Job, line string) bool {
 		strings.HasPrefix(line, "[FixupM3u8]"), strings.HasPrefix(line, "[FixupM4a]"):
 		j.mu.Lock()
 		j.phase = "merging"
+		j.mu.Unlock()
+		return true
+	case strings.HasPrefix(line, "[ExtractAudio]"):
+		j.mu.Lock()
+		j.phase = "converting"
 		j.mu.Unlock()
 		return true
 	}
