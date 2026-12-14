@@ -385,3 +385,29 @@ func TestParseInfoDuration(t *testing.T) {
 		t.Errorf("duration = %d, want 213", info.Duration)
 	}
 }
+
+func TestParseInfoPrefersOriginalAudioOverDubbed(t *testing.T) {
+	raw := map[string]any{
+		"id": "wbW_tl9NgUc", "title": "Debt Podcast", "language": "en-US",
+		"formats": []map[string]any{
+			{"format_id": "137", "ext": "mp4", "protocol": "https", "height": 1080, "vcodec": "avc1", "acodec": "none", "tbr": 2500},
+			{"format_id": "140-1", "ext": "m4a", "protocol": "https", "vcodec": "none", "acodec": "mp4a.40.2", "abr": 130.5, "tbr": 130.5, "language": "es-US", "language_preference": -1, "format_note": "Spanish (US), medium"},
+			{"format_id": "140-6", "ext": "m4a", "protocol": "https", "vcodec": "none", "acodec": "mp4a.40.2", "abr": 129.4, "tbr": 129.4, "language": "en-US", "language_preference": 10, "format_note": "English (US) original (default), medium"},
+			{"format_id": "234-6", "ext": "mp4", "protocol": "m3u8_native", "vcodec": "none", "acodec": "mp4a.40.2", "language": "en-US", "language_preference": 10, "format_note": "American English - original (original)"},
+		},
+	}
+	data, _ := json.Marshal(raw)
+	info, err := ParseInfo(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(info.Formats) < 2 {
+		t.Fatalf("expected video + audio formats, got %+v", info.Formats)
+	}
+	if info.Formats[0].FormatID != "137+140-6" {
+		t.Errorf("video merged format = %q, want 137+140-6 (original English audio)", info.Formats[0].FormatID)
+	}
+	if info.Formats[1].FormatID != "140-6" {
+		t.Errorf("audio-only format = %q, want 140-6 (original English audio)", info.Formats[1].FormatID)
+	}
+}

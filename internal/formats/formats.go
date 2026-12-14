@@ -16,17 +16,20 @@ import (
 var ErrLiveStream = errors.New("Livestreams can't be downloaded while they are live. Try again after the stream ends.")
 
 type rawFormat struct {
-	FormatID       string  `json:"format_id"`
-	Ext            string  `json:"ext"`
-	Protocol       string  `json:"protocol"`
-	Width          int     `json:"width"`
-	Height         int     `json:"height"`
-	Acodec         string  `json:"acodec"`
-	Vcodec         string  `json:"vcodec"`
-	ABR            float64 `json:"abr"`
-	TBR            float64 `json:"tbr"`
-	Filesize       int64   `json:"filesize"`
-	FilesizeApprox int64   `json:"filesize_approx"`
+	FormatID           string  `json:"format_id"`
+	Ext                string  `json:"ext"`
+	Protocol           string  `json:"protocol"`
+	Width              int     `json:"width"`
+	Height             int     `json:"height"`
+	Acodec             string  `json:"acodec"`
+	Vcodec             string  `json:"vcodec"`
+	ABR                float64 `json:"abr"`
+	TBR                float64 `json:"tbr"`
+	Filesize           int64   `json:"filesize"`
+	FilesizeApprox     int64   `json:"filesize_approx"`
+	Language           string  `json:"language"`
+	LanguagePreference int     `json:"language_preference"`
+	FormatNote         string  `json:"format_note"`
 }
 
 type rawCaption struct {
@@ -189,7 +192,37 @@ func betterVideo(a, b rawFormat) bool {
 // "140-drc"): loudness-squashed variants, so prefer the original audio.
 func isDRC(f rawFormat) bool { return strings.HasSuffix(f.FormatID, "-drc") }
 
-func betterAudio(a, b rawFormat) bool {
+// audioLangRank prefers the video's original audio track over AI-dubbed tracks
+// on multi-language YouTube videos (where dubbed tracks have language_preference < 0
+// or "dubbed" in format_note, while the original track has language_preference > 0).
+func audioLangRank(f rawFormat, videoLang string) int {
+	note := strings.ToLower(f.FormatNote)
+	if f.LanguagePreference > 0 || strings.Contains(note, "original") || strings.Contains(note, "default") {
+		return 0
+	}
+	if f.LanguagePreference < 0 || strings.Contains(note, "dubbed") {
+		return 3
+	}
+	vLang := strings.ToLower(strings.TrimSpace(videoLang))
+	fLang := strings.ToLower(strings.TrimSpace(f.Language))
+	if vLang != "" && fLang != "" {
+		vBase := strings.SplitN(vLang, "-", 2)[0]
+		fBase := strings.SplitN(fLang, "-", 2)[0]
+		if fLang == vLang || fBase == vBase {
+			return 1
+		}
+		return 3
+	}
+	return 2
+}
+
+func betterAudio(a, b rawFormat, videoLang string) bool {
+	if ra, rb := audioLangRank(a, videoLang), audioLangRank(b, videoLang); ra != rb {
+		return ra < rb
+	}
+	if sa, sb := isStream(a), isStream(b); sa != sb {
+		return sb
+	}
 	if da, db := isDRC(a), isDRC(b); da != db {
 		return db
 	}
@@ -351,7 +384,7 @@ func ParseInfo(data []byte) (*VideoInfo, error) {
 	for _, a := range audioOnly {
 		fam := extFamily(a.Ext)
 		existing, ok := bestAudio[fam]
-		if !ok || betterAudio(a, existing) {
+		if !ok || betterAudio(a, existing, raw.Language) {
 			bestAudio[fam] = a
 		}
 	}
