@@ -684,29 +684,69 @@
         }
 
         let clipPreviewOpen = false;
-        let ytPlayer = null;
-        let ytPlayerReady = false;
-        let ytApiLoading = false;
+        let ytIframeVideoID = null;
+        let ytCurrentTime = 0;
+        let clipLoopStart = 0;
+        let clipLoopEnd = 0;
+        let clipLoopActive = false;
         let clipSeekTimer = null;
-        let clipPlayWatcher = null;
+
+        function sendYTCommand(func, args) {
+            const frame = document.getElementById('clip-yt-iframe');
+            if (!frame || !frame.contentWindow) return;
+            try {
+                frame.contentWindow.postMessage(JSON.stringify({
+                    event: 'command',
+                    func,
+                    args: args || [],
+                }), '*');
+            } catch (_) { }
+        }
+
+        function subscribeYTFrame(frame) {
+            if (!frame || !frame.contentWindow) return;
+            try {
+                frame.contentWindow.postMessage(JSON.stringify({
+                    event: 'listening',
+                    id: 1,
+                    channel: 'widget',
+                }), '*');
+            } catch (_) { }
+        }
+
+        window.addEventListener('message', (ev) => {
+            if (ev.origin !== 'https://www.youtube.com' && ev.origin !== 'https://www.youtube-nocookie.com') return;
+            let data;
+            try {
+                data = typeof ev.data === 'string' ? JSON.parse(ev.data) : ev.data;
+            } catch (_) {
+                return;
+            }
+            if (!data || typeof data !== 'object') return;
+            if (data.event === 'infoDelivery' && data.info) {
+                if (typeof data.info.currentTime === 'number') {
+                    ytCurrentTime = data.info.currentTime;
+                    if (clipPreviewOpen && clipLoopActive && clipLoopEnd > clipLoopStart && ytCurrentTime >= clipLoopEnd) {
+                        sendYTCommand('seekTo', [clipLoopStart, true]);
+                        sendYTCommand('playVideo');
+                    }
+                }
+                if (data.info.playerState === 2) {
+                    clipLoopActive = false;
+                }
+            }
+        });
 
         function stopClipPlayWatcher() {
-            if (clipPlayWatcher) {
-                clearInterval(clipPlayWatcher);
-                clipPlayWatcher = null;
-            }
+            clipLoopActive = false;
         }
 
         function seekClipPreview(sec, autoPlay, immediate) {
-            if (!clipPreviewOpen || !ytPlayer || !ytPlayerReady || typeof ytPlayer.seekTo !== 'function') return;
+            if (!clipPreviewOpen || !ytIframeVideoID) return;
             const run = () => {
                 stopClipPlayWatcher();
-                try {
-                    ytPlayer.seekTo(sec, true);
-                    if (autoPlay && typeof ytPlayer.playVideo === 'function') {
-                        ytPlayer.playVideo();
-                    }
-                } catch (_) { }
+                sendYTCommand('seekTo', [sec, true]);
+                if (autoPlay) sendYTCommand('playVideo');
             };
             if (immediate) {
                 clearTimeout(clipSeekTimer);
@@ -714,7 +754,7 @@
                 return;
             }
             clearTimeout(clipSeekTimer);
-            clipSeekTimer = setTimeout(run, 120);
+            clipSeekTimer = setTimeout(run, 100);
         }
 
         function extractYouTubeID(rawURL) {
@@ -735,20 +775,19 @@
             stopClipPlayWatcher();
             clearTimeout(clipSeekTimer);
             clipPreviewOpen = false;
-            ytPlayerReady = false;
+            ytIframeVideoID = null;
+            ytCurrentTime = 0;
             const preview = document.getElementById('clip-preview');
+            const thumbWrap = document.querySelector('.thumb-wrap');
             const btn = document.getElementById('clip-preview-btn');
             if (preview) preview.hidden = true;
+            if (thumbWrap) thumbWrap.hidden = false;
             if (btn) {
                 btn.setAttribute('aria-expanded', 'false');
                 btn.textContent = 'Preview video';
             }
-            if (ytPlayer && typeof ytPlayer.destroy === 'function') {
-                try { ytPlayer.destroy(); } catch (_) { }
-            }
-            ytPlayer = null;
             const wrap = document.querySelector('.clip-player-wrap');
-            if (wrap) wrap.innerHTML = '<div id="clip-yt-player"></div>';
+            if (wrap) wrap.innerHTML = '';
         }
 
         function resetClipUI(duration, videoURL) {
@@ -847,20 +886,9 @@
         }
 
         function startClipEndWatcher(startSec, endSec) {
-            stopClipPlayWatcher();
-            if (!clipPreviewOpen || !ytPlayer || !ytPlayerReady || !(endSec > startSec)) return;
-            clipPlayWatcher = setInterval(() => {
-                if (!ytPlayer || !ytPlayerReady || typeof ytPlayer.getCurrentTime !== 'function') {
-                    stopClipPlayWatcher();
-                    return;
-                }
-                if (ytPlayer.getCurrentTime() >= endSec) {
-                    try {
-                        ytPlayer.seekTo(startSec, true);
-                        ytPlayer.playVideo();
-                    } catch (_) { }
-                }
-            }, 250);
+            clipLoopStart = startSec;
+            clipLoopEnd = endSec;
+            clipLoopActive = clipPreviewOpen && Boolean(ytIframeVideoID) && endSec > startSec;
         }
 
         function playClipSegment() {
@@ -939,62 +967,59 @@
 
         function toggleClipPreview(force) {
             const preview = document.getElementById('clip-preview');
+            const thumbWrap = document.querySelector('.thumb-wrap');
             const btn = document.getElementById('clip-preview-btn');
             if (!preview || !btn) return;
             clipPreviewOpen = typeof force === 'boolean' ? force : !clipPreviewOpen;
             preview.hidden = !clipPreviewOpen;
+            if (thumbWrap) thumbWrap.hidden = clipPreviewOpen;
             btn.setAttribute('aria-expanded', String(clipPreviewOpen));
             btn.textContent = clipPreviewOpen ? 'Hide preview' : 'Preview video';
             if (!clipPreviewOpen) {
                 stopClipPlayWatcher();
-                if (ytPlayer && ytPlayerReady && typeof ytPlayer.pauseVideo === 'function') {
-                    try { ytPlayer.pauseVideo(); } catch (_) { }
-                }
+                sendYTCommand('pauseVideo');
                 return;
             }
             const ytID = currentInfo && extractYouTubeID(currentInfo.url || '');
             if (!ytID) return;
-            if (ytPlayer) {
+            const state = readClip();
+            const start = state.ok && state.clip ? state.clip.start : 0;
+            const end = state.ok && state.clip ? state.clip.end : 0;
+            if (ytIframeVideoID === ytID && document.getElementById('clip-yt-iframe')) {
                 playClipSegment();
                 return;
             }
-            const createPlayer = () => {
-                ytPlayerReady = false;
-                ytPlayer = new YT.Player('clip-yt-player', {
-                    videoId: ytID,
-                    playerVars: { autoplay: 1, mute: 1, rel: 0, modestbranding: 1, playsinline: 1 },
-                    events: {
-                        onReady: () => {
-                            ytPlayerReady = true;
-                            try { ytPlayer.mute(); } catch (_) { }
-                            playClipSegment();
-                        },
-                        onStateChange: (ev) => {
-                            if (window.YT && ev.data === YT.PlayerState.PAUSED) {
-                                stopClipPlayWatcher();
-                            }
-                        },
-                    },
-                });
-            };
-            if (window.YT && window.YT.Player) {
-                createPlayer();
-            } else if (!ytApiLoading) {
-                ytApiLoading = true;
-                const prevReady = window.onYouTubeIframeAPIReady;
-                window.onYouTubeIframeAPIReady = () => {
-                    if (typeof prevReady === 'function') prevReady();
-                    if (clipPreviewOpen) createPlayer();
-                };
-                const s = document.createElement('script');
-                s.src = 'https://www.youtube.com/iframe_api';
-                document.head.appendChild(s);
-            }
+            const wrap = document.querySelector('.clip-player-wrap');
+            if (!wrap) return;
+            ytIframeVideoID = ytID;
+            ytCurrentTime = start;
+            const params = new URLSearchParams({
+                enablejsapi: '1',
+                autoplay: '1',
+                mute: '1',
+                playsinline: '1',
+                rel: '0',
+                start: String(start),
+                origin: window.location.origin,
+            });
+            const frame = document.createElement('iframe');
+            frame.id = 'clip-yt-iframe';
+            frame.src = 'https://www.youtube.com/embed/' + encodeURIComponent(ytID) + '?' + params.toString();
+            frame.allow = 'autoplay; encrypted-media; picture-in-picture';
+            frame.allowFullscreen = true;
+            frame.title = 'Clip preview';
+            frame.addEventListener('load', () => {
+                subscribeYTFrame(frame);
+                setTimeout(() => subscribeYTFrame(frame), 500);
+                if (end > start) startClipEndWatcher(start, end);
+            });
+            wrap.innerHTML = '';
+            wrap.appendChild(frame);
         }
 
         function markClipFromPlayer(which) {
-            if (!ytPlayer || typeof ytPlayer.getCurrentTime !== 'function') return;
-            const sec = Math.max(0, Math.floor(ytPlayer.getCurrentTime()));
+            if (!ytIframeVideoID) return;
+            const sec = Math.max(0, Math.floor(ytCurrentTime));
             const el = document.getElementById(which === 'start' ? 'clip-start' : 'clip-end');
             if (el) {
                 el.value = formatClock(sec);
