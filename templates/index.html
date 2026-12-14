@@ -854,6 +854,29 @@
                 : 'Use seconds or mm:ss (e.g. 0:30).';
         }
 
+        function updateClipSizes() {
+            const tags = document.querySelectorAll('#format-grid .tag-size[data-full-size]');
+            if (!tags.length) return;
+            const duration = (currentInfo && currentInfo.duration) || 0;
+            const state = readClip();
+            const useClip = (currentKind === 'video' || currentKind === 'audio')
+                && state.ok && state.clip && duration > 0;
+            const ratio = useClip
+                ? Math.min(1, Math.max(0, (state.clip.end - state.clip.start) / duration))
+                : 1;
+            tags.forEach(el => {
+                const full = Number(el.dataset.fullSize) || 0;
+                if (!(full > 0)) return;
+                const approx = el.dataset.approx === '1';
+                if (useClip && ratio < 1) {
+                    const est = Math.max(1024, Math.round(full * ratio));
+                    el.textContent = '~' + formatBytes(est);
+                } else {
+                    el.textContent = (approx ? '~' : '') + formatBytes(full);
+                }
+            });
+        }
+
         function onClipSlider(which) {
             const duration = (currentInfo && currentInfo.duration) || 0;
             if (!(duration > 1)) return;
@@ -873,6 +896,7 @@
             if (sEl) { sEl.value = formatClock(s); sEl.classList.remove('invalid'); }
             if (eEl) { eEl.value = formatClock(e); eEl.classList.remove('invalid'); }
             syncClipTimeline(s, e, duration);
+            updateClipSizes();
             setClipHint(defaultClipHint(), false);
             seekClipPreview(which === 'start' ? s : e, false, false);
             if (!activeJob) resetDownloadUI();
@@ -929,6 +953,7 @@
                 if (duration > 1) syncClipTimeline(start, end, duration);
                 if (editedID) seekClipPreview(editedID === 'clip-start' ? start : end, false, false);
             }
+            updateClipSizes();
             setClipHint(defaultClipHint(), false);
         }
 
@@ -962,6 +987,7 @@
                     toggleClipPreview(true);
                 }
             }
+            updateClipSizes();
             if (fromToggle && !activeJob) resetDownloadUI();
         }
 
@@ -1140,7 +1166,7 @@
                 const q = friendlyQuality(fmt);
                 let sizeBadge = '';
                 if (fmt.filesize > 0) {
-                    sizeBadge = `<span class="fmt-tag tag-size">${fmt.filesize_approx ? '~' : ''}${formatBytes(fmt.filesize)}</span>`;
+                    sizeBadge = `<span class="fmt-tag tag-size" data-full-size="${fmt.filesize}" data-approx="${fmt.filesize_approx ? '1' : '0'}">${fmt.filesize_approx ? '~' : ''}${formatBytes(fmt.filesize)}</span>`;
                 }
                 const ext = (fmt.ext || (fmt.has_photo ? 'jpg' : 'mp4')).toUpperCase();
 
@@ -1166,6 +1192,7 @@
                 if (i === 0) selectedFormatID = fmt.format_id;
                 grid.appendChild(el);
             });
+            updateClipSizes();
         }
 
         document.querySelectorAll('#kind-toggle .seg-btn').forEach(b =>
