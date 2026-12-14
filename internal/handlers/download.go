@@ -139,6 +139,8 @@ var mediaTypes = map[string]string{
 	".png":  "image/png",
 	".webp": "image/webp",
 	".zip":  "application/zip",
+	".srt":  "application/x-subrip",
+	".vtt":  "text/vtt",
 }
 
 // contentDisposition sets an ASCII fallback plus an RFC 5987 UTF-8 filename.

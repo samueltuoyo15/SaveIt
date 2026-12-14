@@ -224,6 +224,7 @@
                             <div class="seg-toggle" id="kind-toggle" role="tablist" aria-label="Format type">
                                 <button type="button" role="tab" class="seg-btn active" data-kind="video" aria-selected="true">Video</button>
                                 <button type="button" role="tab" class="seg-btn" data-kind="audio" aria-selected="false">Audio</button>
+                                <button type="button" role="tab" class="seg-btn" data-kind="captions" aria-selected="false" hidden>Captions</button>
                                 <button type="button" role="tab" class="seg-btn" data-kind="photos" aria-selected="false">Photos</button>
                             </div>
                         </div>
@@ -427,18 +428,22 @@
             } catch (_) { }
 
             const formats = info.formats || [];
+            const subtitles = info.subtitles || [];
             const hasVideo = formats.some(f => f.has_video);
             const hasAudio = formats.some(f => f.has_audio && !f.has_video && !f.has_photo);
+            const hasCaptions = subtitles.length > 0;
             const hasPhotos = formats.some(f => f.has_photo);
 
             const vBtn = document.querySelector('#kind-toggle [data-kind="video"]');
             const aBtn = document.querySelector('#kind-toggle [data-kind="audio"]');
+            const cBtn = document.querySelector('#kind-toggle [data-kind="captions"]');
             const pBtn = document.querySelector('#kind-toggle [data-kind="photos"]');
             if (vBtn) vBtn.hidden = !hasVideo;
             if (aBtn) aBtn.hidden = !hasAudio;
+            if (cBtn) cBtn.hidden = !hasCaptions;
             if (pBtn) pBtn.hidden = !hasPhotos;
 
-            const activeKinds = [hasVideo, hasAudio, hasPhotos].filter(Boolean).length;
+            const activeKinds = [hasVideo, hasAudio, hasCaptions, hasPhotos].filter(Boolean).length;
             document.getElementById('kind-toggle').hidden = activeKinds <= 1;
 
             if (hasPhotos && !hasVideo) {
@@ -447,6 +452,8 @@
                 setKind('video');
             } else if (hasAudio) {
                 setKind('audio');
+            } else if (hasCaptions) {
+                setKind('captions');
             } else {
                 setKind('photos');
             }
@@ -503,10 +510,55 @@
             if (!activeJob) resetDownloadUI();
         }
 
+        // Turns "pt-BR" into "Portuguese (Brazil)" without shipping a language
+        // table. Falls back to the raw code on old browsers.
+        function languageName(code) {
+            try {
+                const name = new Intl.DisplayNames(['en'], { type: 'language' }).of(code);
+                if (name && name !== code) return name.charAt(0).toUpperCase() + name.slice(1);
+            } catch (_) { }
+            return code;
+        }
+
+        function renderCaptions(grid) {
+            const list = (currentInfo && currentInfo.subtitles) || [];
+            list.forEach((sub, i) => {
+                const el = document.createElement('label');
+                el.className = 'format-option' + (i === 0 ? ' selected' : '');
+                el.htmlFor = 'cap-' + i;
+
+                el.innerHTML = `
+            <input type="radio" name="format" id="cap-${i}" value="${escHtml(sub.format_id)}" ${i === 0 ? 'checked' : ''}>
+            <span class="format-res">
+              <span class="format-name">${escHtml(languageName(sub.lang))}</span>
+              <span class="format-hint">${sub.auto ? 'Auto-generated' : 'Captions'}</span>
+            </span>
+            <span class="format-meta">
+              <span class="fmt-tag tag-ext">SRT</span>
+            </span>
+          `;
+
+                el.addEventListener('click', () => {
+                    document.querySelectorAll('.format-option').forEach(o => o.classList.remove('selected'));
+                    el.classList.add('selected');
+                    selectedFormatID = sub.format_id;
+                    if (!activeJob) resetDownloadUI();
+                });
+
+                if (i === 0) selectedFormatID = sub.format_id;
+                grid.appendChild(el);
+            });
+        }
+
         function renderFormats() {
             const grid = document.getElementById('format-grid');
             grid.innerHTML = '';
             selectedFormatID = null;
+
+            if (currentKind === 'captions') {
+                renderCaptions(grid);
+                return;
+            }
 
             const list = ((currentInfo && currentInfo.formats) || []).filter(f => {
                 if (currentKind === 'photos') return f.has_photo;
@@ -609,6 +661,9 @@
         // so explain that instead of showing raw numbers.
         function describe(job, merged) {
             if (job.status === 'queued') return ['Starting...', 'It will save to your device automatically.'];
+            if (selectedFormatID && selectedFormatID.startsWith('subs-')) {
+                return ['Getting your captions ready...', 'An SRT file. It will save to your device automatically.'];
+            }
             if (selectedFormatID && selectedFormatID.startsWith('photo-')) {
                 if (job.phase === 'merging' || selectedFormatID === 'photo-all-zip') {
                     return ['Almost done...', 'Packaging photos into a ZIP archive.'];

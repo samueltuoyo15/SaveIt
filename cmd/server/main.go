@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"Saveit/internal/cache"
+	"Saveit/internal/formats"
 	"Saveit/internal/handlers"
 	"Saveit/internal/jobs"
 	"Saveit/internal/telegram"
@@ -152,6 +153,9 @@ func downloadKind(format string) string {
 	if strings.HasPrefix(f, "photo-") {
 		return "photos"
 	}
+	if _, _, ok := formats.ParseSubtitleFormat(f); ok {
+		return "captions"
+	}
 	if !strings.Contains(f, "+") && (strings.Contains(f, "audio") || f == "139" || f == "140" || f == "141" || f == "249" || f == "250" || f == "251") {
 		return "audio"
 	}
@@ -248,4 +252,3 @@ func requestLogger(next http.Handler) http.Handler {
 		log.Printf("[http] %s %s status=%d took=%s ip=%s", r.Method, r.URL.Path, sw.status, duration, ip)
 	})
 }
-

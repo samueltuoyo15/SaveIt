@@ -141,6 +141,30 @@ func DownloadArgs(videoURL, formatID, outTemplate string, useProxy bool) []strin
 	return append(args, "--", videoURL)
 }
 
+// SubtitleArgs builds yt-dlp arguments for fetching one caption track as SRT.
+// No media is downloaded; ffmpeg converts whatever the site serves (usually
+// VTT) so the file opens in every player and phone.
+func SubtitleArgs(videoURL, lang string, auto bool, outTemplate string, useProxy bool) []string {
+	args := []string{
+		"--skip-download",
+		"--sub-langs", lang,
+		"--sub-format", "srt/vtt/best",
+		"--convert-subs", "srt",
+		"--retries", "3",
+		"-o", outTemplate,
+	}
+	if auto {
+		args = append(args, "--write-auto-subs")
+	} else {
+		args = append(args, "--write-subs")
+	}
+	args = append(args, commonArgs()...)
+	if useProxy {
+		args = append(args, proxyArgs()...)
+	}
+	return append(args, "--", videoURL)
+}
+
 var errPrefix = regexp.MustCompile(`^ERROR:\s*(\[[^\]]+\]\s*)?([A-Za-z0-9_-]+:\s*)?`)
 
 // CleanError turns a raw yt-dlp "ERROR: [youtube] abc: Video unavailable" line

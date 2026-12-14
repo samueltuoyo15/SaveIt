@@ -50,8 +50,8 @@ The application will then be available on `http://localhost:5000`.
 Using SaveIt is straightforward:
 
 1.  **Paste your link**: Just copy a video, audio, or photo link from any of the supported platforms (YouTube, TikTok, Instagram, Twitter / X, Facebook, LinkedIn, Twitch, etc.) and paste it into the input field on the homepage.
-2.  **Get Formats**: Click the 'Get Formats' button. The app will fetch the media details and available **Video**, **Audio**, or **Photos** options.
-3.  **Select Quality**: Choose your preferred video resolution, audio-only track, single photo, or **All Photos (ZIP)** archive from the options presented.
+2.  **Get Formats**: Click the 'Get Formats' button. The app will fetch the media details and available **Video**, **Audio**, **Captions**, or **Photos** options.
+3.  **Select Quality**: Choose your preferred video resolution, audio-only track, caption language, single photo, or **All Photos (ZIP)** archive from the options presented.
 4.  **Download**: Click the 'Download' button, and your file will start downloading directly to your device.
 
 ### Telegram Bot (Optional)
@@ -66,6 +66,7 @@ SaveIt includes an optional Telegram bot that shares the same lookup cache, form
 
 *   **Wide Platform Support**: SaveIt downloads videos, audios, and photos from major platforms, including YouTube, TikTok, Instagram, Twitter / X, Facebook, LinkedIn, and Twitch, powered by `yt-dlp` and `gallery-dl`.
 *   **Audio Extraction & Photo Galleries**: Extract clean audio-only tracks (M4A, MP3, WebM/Opus) from any video, or paste photo posts and multi-image carousels to download original images individually or packaged together as a single ZIP archive.
+*   **Captions (SRT)**: Download human-written or auto-generated caption tracks as SRT files. The original language and English are listed first, so the right track is one tap away.
 *   **Video Format Selection**: After pasting a URL, the application quickly presents you with various video and audio quality options, allowing you to choose the exact format you need.
     ```mermaid
     sequenceDiagram
@@ -223,6 +224,10 @@ SaveIt exposes two main API endpoints for fetching video information and initiat
 *   `400 Bad Request`: If the provided URL is unsupported or invalid.
 *   `502 Bad Gateway`: If `yt-dlp` fails to fetch video information.
 *   `500 Internal Server Error`: If the backend fails to parse the video metadata.
+
+Caption tracks are returned in the `subtitles` array (`format_id` values such as
+`subs-en` or `subs-auto-en`). Passing one of those ids to `/api/download`
+fetches just the SRT file, without downloading any media.
 
 #### GET /download
 

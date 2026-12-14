@@ -28,15 +28,23 @@ type rawFormat struct {
 	FilesizeApprox int64   `json:"filesize_approx"`
 }
 
+type rawCaption struct {
+	Ext  string `json:"ext"`
+	Name string `json:"name"`
+}
+
 type rawInfo struct {
-	ID         string      `json:"id"`
-	Title      string      `json:"title"`
-	Uploader   string      `json:"uploader"`
-	Thumbnail  string      `json:"thumbnail"`
-	WebpageURL string      `json:"webpage_url"`
-	IsLive     bool        `json:"is_live"`
-	LiveStatus string      `json:"live_status"`
-	Formats    []rawFormat `json:"formats"`
+	ID                string                  `json:"id"`
+	Title             string                  `json:"title"`
+	Uploader          string                  `json:"uploader"`
+	Thumbnail         string                  `json:"thumbnail"`
+	WebpageURL        string                  `json:"webpage_url"`
+	IsLive            bool                    `json:"is_live"`
+	LiveStatus        string                  `json:"live_status"`
+	Language          string                  `json:"language"`
+	Formats           []rawFormat             `json:"formats"`
+	Subtitles         map[string][]rawCaption `json:"subtitles"`
+	AutomaticCaptions map[string][]rawCaption `json:"automatic_captions"`
 }
 
 type Format struct {
@@ -52,15 +60,25 @@ type Format struct {
 	PhotoURL       string `json:"photo_url,omitempty"`
 }
 
+// Subtitle is one caption track. FormatID is what POST /api/download expects
+// ("subs-en" for human captions, "subs-auto-en" for machine transcripts).
+type Subtitle struct {
+	Lang     string `json:"lang"`
+	Label    string `json:"label"`
+	FormatID string `json:"format_id"`
+	Auto     bool   `json:"auto,omitempty"`
+}
+
 type VideoInfo struct {
-	ID         string   `json:"id"`
-	Title      string   `json:"title"`
-	Author     string   `json:"author"`
-	Thumbnail  string   `json:"thumbnail"`
-	URL        string   `json:"url"`
-	Formats    []Format `json:"formats"`
-	IsGallery  bool     `json:"is_gallery,omitempty"`
-	PhotoCount int      `json:"photo_count,omitempty"`
+	ID         string     `json:"id"`
+	Title      string     `json:"title"`
+	Author     string     `json:"author"`
+	Thumbnail  string     `json:"thumbnail"`
+	URL        string     `json:"url"`
+	Formats    []Format   `json:"formats"`
+	Subtitles  []Subtitle `json:"subtitles,omitempty"`
+	IsGallery  bool       `json:"is_gallery,omitempty"`
+	PhotoCount int        `json:"photo_count,omitempty"`
 }
 
 func hasVideo(f rawFormat) bool {
@@ -176,6 +194,129 @@ func betterAudio(a, b rawFormat) bool {
 		return a.ABR > b.ABR
 	}
 	return a.TBR > b.TBR
+}
+
+const (
+	subtitlePrefix     = "subs-"
+	autoSubtitlePrefix = "subs-auto-"
+
+	// YouTube exposes human captions in a handful of languages but automatic
+	// ones in 150+. Listing every auto track would bury the real options, so
+	// auto captions are only a fallback and only for common languages.
+	maxHumanSubtitles = 12
+	maxAutoSubtitles  = 5
+)
+
+// languages offered when a video has no human captions at all.
+var autoSubtitleLangs = []string{"en", "es", "pt", "fr", "de", "hi", "ar", "ja", "ru", "id"}
+
+// langPattern keeps language codes safe to hand to yt-dlp as --sub-langs values.
+var langPattern = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_-]{0,31}$`)
+
+// usableCaptionLang rejects non-caption "subtitle" tracks that yt-dlp lists
+// alongside real ones, such as YouTube chat replay.
+func usableCaptionLang(lang string) bool {
+	if !langPattern.MatchString(lang) {
+		return false
+	}
+	switch strings.ToLower(lang) {
+	case "live_chat", "danmaku":
+		return false
+	}
+	return true
+}
+
+// ParseSubtitleFormat splits a caption format ID into its language and whether
+// it is auto-generated. Returns ok=false for any other format.
+func ParseSubtitleFormat(formatID string) (lang string, auto bool, ok bool) {
+	switch {
+	case strings.HasPrefix(formatID, autoSubtitlePrefix):
+		lang, auto = strings.TrimPrefix(formatID, autoSubtitlePrefix), true
+	case strings.HasPrefix(formatID, subtitlePrefix):
+		lang = strings.TrimPrefix(formatID, subtitlePrefix)
+	default:
+		return "", false, false
+	}
+	if !usableCaptionLang(lang) {
+		return "", false, false
+	}
+	return lang, auto, true
+}
+
+// captionLabel prefers the site's own track name ("English (US)") and falls
+// back to the language code, which the UI localizes.
+func captionLabel(lang string, entries []rawCaption) string {
+	for _, e := range entries {
+		if name := strings.TrimSpace(e.Name); name != "" {
+			return name
+		}
+	}
+	return lang
+}
+
+func captionRank(lang, original string) int {
+	lang = strings.ToLower(lang)
+	original = strings.ToLower(strings.TrimSpace(original))
+	if original != "" && (lang == original || strings.HasPrefix(lang, original+"-")) {
+		return 0
+	}
+	if lang == "en" || strings.HasPrefix(lang, "en-") {
+		return 1
+	}
+	return 2
+}
+
+// parseSubtitles returns human caption tracks first, ordered original language,
+// then English, then alphabetically. Auto captions are offered only when the
+// video has no human ones, and only for a short list of common languages.
+func parseSubtitles(raw rawInfo) []Subtitle {
+	var human []Subtitle
+	seen := make(map[string]bool, len(raw.Subtitles))
+	for lang, entries := range raw.Subtitles {
+		lang = strings.TrimSpace(lang)
+		if !usableCaptionLang(lang) || seen[lang] {
+			continue
+		}
+		seen[lang] = true
+		human = append(human, Subtitle{
+			Lang: lang, Label: captionLabel(lang, entries), FormatID: subtitlePrefix + lang,
+		})
+	}
+	sort.SliceStable(human, func(i, j int) bool {
+		ri, rj := captionRank(human[i].Lang, raw.Language), captionRank(human[j].Lang, raw.Language)
+		if ri != rj {
+			return ri < rj
+		}
+		return strings.ToLower(human[i].Lang) < strings.ToLower(human[j].Lang)
+	})
+	if len(human) > maxHumanSubtitles {
+		human = human[:maxHumanSubtitles]
+	}
+	if len(human) > 0 {
+		return human
+	}
+
+	candidates := append([]string{strings.TrimSpace(raw.Language)}, autoSubtitleLangs...)
+	var auto []Subtitle
+	seen = make(map[string]bool, maxAutoSubtitles)
+	for _, lang := range candidates {
+		if len(auto) >= maxAutoSubtitles {
+			break
+		}
+		if !usableCaptionLang(lang) || seen[lang] {
+			continue
+		}
+		entries, ok := raw.AutomaticCaptions[lang]
+		if !ok {
+			continue
+		}
+		seen[lang] = true
+		auto = append(auto, Subtitle{
+			Lang: lang, Label: captionLabel(lang, entries),
+			FormatID: autoSubtitlePrefix + lang, Auto: true,
+		})
+	}
+	return auto
 }
 
 func ParseInfo(data []byte) (*VideoInfo, error) {
@@ -356,6 +497,7 @@ func ParseInfo(data []byte) (*VideoInfo, error) {
 		Thumbnail: raw.Thumbnail,
 		URL:       raw.WebpageURL,
 		Formats:   formats,
+		Subtitles: parseSubtitles(raw),
 	}, nil
 }
 

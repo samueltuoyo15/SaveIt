@@ -27,6 +27,7 @@ import (
 	"sync"
 	"time"
 
+	"Saveit/internal/formats"
 	"Saveit/internal/gallerydl"
 	"Saveit/internal/ytdlp"
 )
@@ -116,7 +117,11 @@ func (j *Job) File() (path, filename string, ok bool) {
 		return "", "", false
 	}
 	j.seen = time.Now()
-	return j.path, j.title + filepath.Ext(j.path), true
+	name := j.title + filepath.Ext(j.path)
+	if lang, _, isSubtitle := formats.ParseSubtitleFormat(j.format); isSubtitle {
+		name = j.title + "." + lang + filepath.Ext(j.path)
+	}
+	return j.path, name, true
 }
 
 func (j *Job) touch() {
@@ -274,6 +279,9 @@ func (m *Manager) download(ctx context.Context, j *Job, prefix string) (string, 
 	if strings.HasPrefix(j.format, "photo-") {
 		return m.downloadPhoto(ctx, j, prefix)
 	}
+	if lang, auto, ok := formats.ParseSubtitleFormat(j.format); ok {
+		return m.downloadSubtitle(ctx, j, prefix, lang, auto)
+	}
 
 	proxyEnabled := ytdlp.ProxyDownloadsEnabled()
 	if proxyEnabled && ytdlp.IsYouTubeURL(j.url) {
@@ -301,6 +309,34 @@ func (m *Manager) download(ctx context.Context, j *Job, prefix string) (string, 
 
 func (m *Manager) runYTDLP(ctx context.Context, j *Job, prefix string, useProxy bool) (string, error) {
 	args := ytdlp.DownloadArgs(j.url, j.format, prefix+".%(ext)s", useProxy)
+	return m.runProcess(ctx, j, args, func() (string, error) { return findOutput(prefix) })
+}
+
+// downloadSubtitle fetches one caption track. Captions are tiny, but YouTube
+// still gates them with the same bot checks as metadata, so a failed direct
+// attempt is retried through the proxy when one is configured.
+func (m *Manager) downloadSubtitle(ctx context.Context, j *Job, prefix, lang string, auto bool) (string, error) {
+	j.mu.Lock()
+	j.phase = "downloading"
+	j.mu.Unlock()
+
+	args := func(useProxy bool) []string {
+		return ytdlp.SubtitleArgs(j.url, lang, auto, prefix+".%(ext)s", useProxy)
+	}
+	find := func() (string, error) { return findSubtitle(prefix, lang) }
+	path, err := m.runProcess(ctx, j, args(false), find)
+	if err == nil || ctx.Err() != nil || !ytdlp.ProxyDownloadsEnabled() {
+		return path, err
+	}
+
+	log.Printf("[jobs] %s captions failed (%v), retrying via proxy", j.ID, err)
+	cleanup(prefix)
+	return m.runProcess(ctx, j, args(true), find)
+}
+
+// runProcess runs one yt-dlp command, feeds its progress lines into the job
+// snapshot, and turns the last ERROR line into a user-facing message.
+func (m *Manager) runProcess(ctx context.Context, j *Job, args []string, find func() (string, error)) (string, error) {
 	cmd := exec.CommandContext(ctx, "yt-dlp", args...)
 	killGroup(cmd)
 	cmd.WaitDelay = 5 * time.Second
@@ -348,7 +384,7 @@ func (m *Manager) runYTDLP(ctx context.Context, j *Job, prefix string, useProxy 
 		return "", fmt.Errorf("yt-dlp: %w", waitErr)
 	}
 
-	return findOutput(prefix)
+	return find()
 }
 
 func (m *Manager) downloadPhoto(ctx context.Context, j *Job, prefix string) (string, error) {
@@ -553,6 +589,18 @@ func findOutput(prefix string) (string, error) {
 		return "", errors.New("download finished but no output file was produced")
 	}
 	return best, nil
+}
+
+// findSubtitle returns "<prefix>.<lang>.srt", or the VTT yt-dlp leaves behind
+// when ffmpeg conversion fails. The language must match exactly: serving another
+// track's captions silently would be worse than an error.
+func findSubtitle(prefix, lang string) (string, error) {
+	for _, ext := range []string{".srt", ".vtt"} {
+		if _, err := os.Stat(prefix + "." + lang + ext); err == nil {
+			return prefix + "." + lang + ext, nil
+		}
+	}
+	return "", errors.New("no captions were available for this video")
 }
 
 func cleanup(prefix string) {
