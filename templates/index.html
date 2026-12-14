@@ -30,7 +30,7 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="SaveIt" />
-    <link rel="stylesheet" href="/static/style.css?v=22" />
+    <link rel="stylesheet" href="/static/style.css?v=23" />
     <style>
         .input-inner {
             display: flex;
@@ -319,28 +319,12 @@
 
         <div id="state-result">
             <div class="video-card">
-                <div class="thumb-wrap">
-                    <img id="thumb" src="" alt="Video thumbnail" style="display:block" />
-                    <video id="thumb-video" src="" autoplay muted loop playsinline
-                        style="display:none;width:100%;height:100%;object-fit:cover;border-radius:inherit"></video>
-                    <span class="source-badge" id="source-badge"></span>
-                </div>
-
-                <div class="video-meta">
-                    <div class="video-title" id="video-title"></div>
-                    <div class="video-author" id="video-author"></div>
-
-                    <div class="format-section">
-                        <div class="format-head">
-                            <div class="format-label"><span class="hide-mobile">Select </span>Quality</div>
-                            <div class="seg-toggle" id="kind-toggle" role="tablist" aria-label="Format type">
-                                <button type="button" role="tab" class="seg-btn active" data-kind="video" aria-selected="true">Video</button>
-                                <button type="button" role="tab" class="seg-btn" data-kind="audio" aria-selected="false">Audio</button>
-                                <button type="button" role="tab" class="seg-btn" data-kind="captions" aria-selected="false" hidden>Captions</button>
-                                <button type="button" role="tab" class="seg-btn" data-kind="photos" aria-selected="false">Photos</button>
-                            </div>
-                        </div>
-                        <div class="format-grid" id="format-grid"></div>
+                <div class="video-left">
+                    <div class="thumb-wrap">
+                        <img id="thumb" src="" alt="Video thumbnail" style="display:block" />
+                        <video id="thumb-video" src="" autoplay muted loop playsinline
+                            style="display:none;width:100%;height:100%;object-fit:cover;border-radius:inherit"></video>
+                        <span class="source-badge" id="source-badge"></span>
                     </div>
 
                     <div class="clip-row" id="clip-row" hidden>
@@ -384,6 +368,24 @@
                             </div>
                             <span class="clip-hint" id="clip-hint" role="alert"></span>
                         </div>
+                    </div>
+                </div>
+
+                <div class="video-meta">
+                    <div class="video-title" id="video-title"></div>
+                    <div class="video-author" id="video-author"></div>
+
+                    <div class="format-section">
+                        <div class="format-head">
+                            <div class="format-label"><span class="hide-mobile">Select </span>Quality</div>
+                            <div class="seg-toggle" id="kind-toggle" role="tablist" aria-label="Format type">
+                                <button type="button" role="tab" class="seg-btn active" data-kind="video" aria-selected="true">Video</button>
+                                <button type="button" role="tab" class="seg-btn" data-kind="audio" aria-selected="false">Audio</button>
+                                <button type="button" role="tab" class="seg-btn" data-kind="captions" aria-selected="false" hidden>Captions</button>
+                                <button type="button" role="tab" class="seg-btn" data-kind="photos" aria-selected="false">Photos</button>
+                            </div>
+                        </div>
+                        <div class="format-grid" id="format-grid"></div>
                     </div>
 
                     <a class="download-btn" id="download-btn" href="#" onclick="triggerDownload(event)">
@@ -837,28 +839,26 @@
             if (!activeJob) resetDownloadUI();
         }
 
-        function onClipSliderCommit(which) {
+        function onClipSliderCommit() {
             const s = parseInt(document.getElementById('clip-range-start').value, 10) || 0;
             const e = parseInt(document.getElementById('clip-range-end').value, 10) || 0;
-            if (which === 'start') {
-                seekClipPreview(s, true, true);
-                startClipEndWatcher(e);
-            } else {
-                seekClipPreview(e, false, true);
-            }
+            seekClipPreview(s, true, true);
+            startClipEndWatcher(s, e);
         }
 
-        function startClipEndWatcher(endSec) {
+        function startClipEndWatcher(startSec, endSec) {
             stopClipPlayWatcher();
-            if (!clipPreviewOpen || !ytPlayer || !ytPlayerReady || !(endSec > 0)) return;
+            if (!clipPreviewOpen || !ytPlayer || !ytPlayerReady || !(endSec > startSec)) return;
             clipPlayWatcher = setInterval(() => {
                 if (!ytPlayer || !ytPlayerReady || typeof ytPlayer.getCurrentTime !== 'function') {
                     stopClipPlayWatcher();
                     return;
                 }
                 if (ytPlayer.getCurrentTime() >= endSec) {
-                    try { ytPlayer.pauseVideo(); } catch (_) { }
-                    stopClipPlayWatcher();
+                    try {
+                        ytPlayer.seekTo(startSec, true);
+                        ytPlayer.playVideo();
+                    } catch (_) { }
                 }
             }, 250);
         }
@@ -867,7 +867,7 @@
             const state = readClip();
             if (!state.ok || !state.clip) return;
             seekClipPreview(state.clip.start, true, true);
-            startClipEndWatcher(state.clip.end);
+            startClipEndWatcher(state.clip.start, state.clip.end);
         }
 
         function validateClipLive(editedID) {
@@ -930,7 +930,9 @@
                     syncClipTimeline(0, defEnd, duration);
                 }
                 setClipHint(defaultClipHint(), false);
-                if (fromToggle && eEl) eEl.focus();
+                if (fromToggle && currentInfo && extractYouTubeID(currentInfo.url || '')) {
+                    toggleClipPreview(true);
+                }
             }
             if (fromToggle && !activeJob) resetDownloadUI();
         }
@@ -953,8 +955,7 @@
             const ytID = currentInfo && extractYouTubeID(currentInfo.url || '');
             if (!ytID) return;
             if (ytPlayer) {
-                const state = readClip();
-                if (state.ok && state.clip) seekClipPreview(state.clip.start, false, true);
+                playClipSegment();
                 return;
             }
             const createPlayer = () => {
@@ -965,8 +966,7 @@
                     events: {
                         onReady: () => {
                             ytPlayerReady = true;
-                            const state = readClip();
-                            if (state.ok && state.clip) seekClipPreview(state.clip.start, false, true);
+                            playClipSegment();
                         },
                         onStateChange: (ev) => {
                             if (window.YT && ev.data === YT.PlayerState.PAUSED) {
