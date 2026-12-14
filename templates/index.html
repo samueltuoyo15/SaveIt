@@ -345,7 +345,7 @@
 
                     <div class="clip-row" id="clip-row" hidden>
                         <label class="clip-toggle" for="clip-enabled">
-                            <input type="checkbox" id="clip-enabled" onchange="syncClipInputs()">
+                            <input type="checkbox" id="clip-enabled" onchange="syncClipInputs(true)">
                             <span>Clip to a time range</span>
                         </label>
                         <div class="clip-inputs" id="clip-inputs" hidden>
@@ -666,13 +666,14 @@
             hint.classList.toggle('error', Boolean(isError && msg));
         }
 
-        function syncClipInputs() {
+        function syncClipInputs(fromToggle) {
             const enabled = document.getElementById('clip-enabled');
             const inputs = document.getElementById('clip-inputs');
             if (!enabled || !inputs) return;
             inputs.hidden = !enabled.checked;
             if (!enabled.checked) setClipHint('', false);
-            else document.getElementById('clip-end').focus();
+            else if (fromToggle) document.getElementById('clip-end').focus();
+            if (fromToggle && !activeJob) resetDownloadUI();
         }
 
         // The clip row only makes sense for video and audio formats. Its state
@@ -1104,7 +1105,10 @@
 
         ['clip-start', 'clip-end'].forEach(id => {
             const el = document.getElementById(id);
-            if (el) el.addEventListener('input', () => setClipHint('', false));
+            if (el) el.addEventListener('input', () => {
+                setClipHint('', false);
+                if (!activeJob) resetDownloadUI();
+            });
         });
 
         // Handle Android / PWA Share Target (?url=... or ?text=...)
