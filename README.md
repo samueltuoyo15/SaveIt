@@ -259,7 +259,7 @@ A direct video stream (e.g., `video/mp4` content) which triggers a file download
 | `MAX_CONCURRENT_DOWNLOADS` | `2` | yt-dlp processes allowed at once; extra jobs queue. Raise only with more RAM. |
 | `YTDLP_CONCURRENT_FRAGMENTS` | `4` | Parallel fragment downloads per job. |
 | `DOWNLOAD_TIMEOUT_MIN` | `45` | Hard limit for a single download job. |
-| `DOWNLOAD_TTL_MIN` | `30` | How long a finished file is kept so repeat downloads are instant. |
+| `DOWNLOAD_TTL_MIN` | `10` | How long a finished file is kept so repeat downloads are instant. |
 | `YTDLP_AUTO_UPDATE` | `true` | Run `yt-dlp -U` on startup and every 12h. YouTube breaks old versions (HTTP 403) quickly. |
 | `YTDLP_COOKIES_B64` | (not set) | Base64 of a YouTube `cookies.txt` (throwaway account). Fixes "Sign in to confirm you're not a bot" on server IPs. Or use `YTDLP_COOKIES_FILE` with a path. |
 | `YTDLP_PROXY_URL` | (not set) | Optional residential or ISP HTTP proxy URL for YouTube and fallback metadata/media requests when datacenter IPs are blocked. |
