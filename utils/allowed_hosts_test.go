@@ -10,6 +10,12 @@ func TestValidateURL(t *testing.T) {
 		{"https://www.facebook.com/share/v/1DujXzigtr/", true},
 		{"https://m.facebook.com/watch/?v=123", true},
 		{"https://web.facebook.com/reel/123", true},
+		{"https://www.instagram.com/reel/C8xyz/", true},
+		{"https://www.instagram.com/p/C8xyz/", true},
+		{"https://www.facebook.com/stories/123456789/UzpfSVNDOjE=/", false},
+		{"https://m.facebook.com/stories/123456789/", false},
+		{"https://www.instagram.com/stories/username/123456789/", false},
+		{"https://instagram.com/stories/highlights/123456789/", false},
 		{"https://fb.watch/xyz", true},
 		{"https://www.youtube.com/watch?v=dQw4w9WgXcQ", true},
 		{"https://m.youtube.com/watch?v=dQw4w9WgXcQ", true},
@@ -46,6 +52,8 @@ func TestUnsupportedMessage(t *testing.T) {
 		{"https://vimeo.com/12345", "We don't support Vimeo downloads right now. Try YouTube, TikTok, Instagram, Twitter, etc."},
 		{"not-a-url", "This is not a valid URL. Please paste a video link."},
 		{"", "This is not a valid URL. Please paste a video link."},
+		{"https://www.facebook.com/stories/123456789/UzpfSVNDOjE=/", "Facebook and Instagram Stories require login and aren't supported. Public Reels, videos, and posts work!"},
+		{"https://www.instagram.com/stories/username/123456789/", "Facebook and Instagram Stories require login and aren't supported. Public Reels, videos, and posts work!"},
 		{"funny cats playing", "This is not a valid URL. Please paste a video link."},
 	}
 

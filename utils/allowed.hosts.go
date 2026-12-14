@@ -47,6 +47,17 @@ var AllowedHosts = map[string]bool{
 	"kick.com":      true,
 }
 
+func isMetaStoryURL(parsed *url.URL) bool {
+	host := strings.ToLower(parsed.Hostname())
+	isMeta := host == "facebook.com" || strings.HasSuffix(host, ".facebook.com") ||
+		host == "instagram.com" || strings.HasSuffix(host, ".instagram.com")
+	if !isMeta {
+		return false
+	}
+	path := strings.ToLower(parsed.Path)
+	return path == "/stories" || strings.HasPrefix(path, "/stories/")
+}
+
 func ValidateURL(videoURL string) bool {
 	parsed, err := url.ParseRequestURI(videoURL)
 	if err != nil {
@@ -54,6 +65,9 @@ func ValidateURL(videoURL string) bool {
 	}
 	host := strings.ToLower(parsed.Hostname())
 	if host == "" {
+		return false
+	}
+	if isMetaStoryURL(parsed) {
 		return false
 	}
 	for _, domain := range allowedDomains {
@@ -122,6 +136,9 @@ func PlatformName(videoURL string) string {
 
 // UnsupportedMessage returns a friendly error message customized with the platform name or URL status.
 func UnsupportedMessage(videoURL string) string {
+	if parsed, err := url.ParseRequestURI(videoURL); err == nil && isMetaStoryURL(parsed) {
+		return "Facebook and Instagram Stories require login and aren't supported. Public Reels, videos, and posts work!"
+	}
 	platform := PlatformName(videoURL)
 	if platform == "" {
 		return "This is not a valid URL. Please paste a video link."
