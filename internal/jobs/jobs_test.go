@@ -8,6 +8,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 )
@@ -230,4 +232,72 @@ func TestClipLabel(t *testing.T) {
 func hexKey(s string) string {
 	sum := sha256.Sum256([]byte(s))
 	return hex.EncodeToString(sum[:])
+}
+
+// A clip job passes the range through to yt-dlp and names the file.
+func TestManagerClipDownload(t *testing.T) {
+	for _, bin := range []string{"yt-dlp", "ffmpeg", "ffprobe"} {
+		if _, err := exec.LookPath(bin); err != nil {
+			t.Skipf("%s not installed", bin)
+		}
+	}
+	src := t.TempDir()
+	video := filepath.Join(src, "clip.mp4")
+	gen := exec.Command("ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=size=320x240:rate=25",
+		"-t", "6", "-g", "10", "-c:v", "libx264", "-preset", "ultrafast", video)
+	if out, err := gen.CombinedOutput(); err != nil {
+		t.Fatalf("ffmpeg: %v %s", err, out)
+	}
+	srv := httptest.NewServer(http.FileServer(http.Dir(src)))
+	defer srv.Close()
+
+	m, err := NewManager(Config{
+		Dir: filepath.Join(t.TempDir(), "dl"), MaxConcurrent: 1,
+		JobTimeout: time.Minute, TTL: time.Minute, AbandonAfter: time.Minute,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	j := m.StartClip(srv.URL+"/clip.mp4", "best", "My Clip", Clip{Start: 1, End: 3})
+	if again := m.StartClip(srv.URL+"/clip.mp4", "best", "My Clip", Clip{Start: 1, End: 3}); again != j {
+		t.Fatal("same range should reuse the job")
+	}
+	other := m.StartClip(srv.URL+"/clip.mp4", "best", "My Clip", Clip{Start: 2, End: 3})
+	if other == j {
+		t.Fatal("a different range must get its own job")
+	}
+	m.Cancel(other.ID)
+
+	deadline := time.Now().Add(45 * time.Second)
+	for {
+		s := j.Snapshot()
+		if s.Status == StatusFailed {
+			t.Fatalf("job failed: %s", s.Error)
+		}
+		if s.Status == StatusDone {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out: %+v", s)
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+
+	path, name, ok := j.File()
+	if !ok || name != "My Clip (clip 1s-3s).mp4" {
+		t.Fatalf("File() = %q %q %v", path, name, ok)
+	}
+	out, err := exec.Command("ffprobe", "-v", "error", "-show_entries", "format=duration",
+		"-of", "default=nw=1:nk=1", path).Output()
+	if err != nil {
+		t.Fatalf("ffprobe: %v", err)
+	}
+	dur, err := strconv.ParseFloat(strings.TrimSpace(string(out)), 64)
+	if err != nil {
+		t.Fatalf("duration %q: %v", out, err)
+	}
+	if dur < 0.8 || dur > 3.6 {
+		t.Fatalf("clip duration %.2fs, want about 2s", dur)
+	}
 }

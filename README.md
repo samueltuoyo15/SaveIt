@@ -60,7 +60,7 @@ SaveIt includes an optional Telegram bot that shares the same lookup cache, form
 
 1. Create a bot with [@BotFather](https://t.me/BotFather) and set `TELEGRAM_BOT_TOKEN` in `.env` (leave it empty to keep the bot disabled).
 2. Optionally set `PUBLIC_BASE_URL` (for example `https://saveit.example.com`) so files over Telegram's 50 MB upload limit get a temporary `/download/file` link instead.
-3. Open a private chat with your bot, send any supported link, and tap a format to receive the video, audio, or photo directly in the chat.
+3. Open a private chat with your bot, send any supported link, and tap a format to receive the video, audio, or photo directly in the chat. Tap **Clip a range** first, then send a range like `0:10-1:15`, to get only that segment.
 
 ## Features
 

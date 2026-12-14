@@ -46,7 +46,7 @@ video is, so it cannot check a requested range.
   by ffmpeg after the ranged fetch.
 - Clip start and end can be off by up to a keyframe interval. That is fine for
   social clips; users who need frame accuracy must trim the file locally.
-- The Telegram bot still calls `Manager.Start` and cannot request a clip yet.
-  Adding it means an extra input step and a callback field; that is a follow-up.
+- The Telegram bot requests a range with a text reply before the format pick; see
+  ADR 0016.
 - Duration is for display and validation only. The server accepts an end past
   the video's length and yt-dlp stops at the end of the media.

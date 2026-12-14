@@ -37,9 +37,10 @@ type Bot struct {
 	cfg Config
 	api *api
 
-	mu     sync.Mutex
-	offers map[string]*offer            // button key -> the lookup it belongs to
-	busy   map[int64]context.CancelFunc // chats with a lookup or download running
+	mu      sync.Mutex
+	offers  map[string]*offer            // button key -> the lookup it belongs to
+	busy    map[int64]context.CancelFunc // chats with a lookup or download running
+	pending map[int64]pendingClip        // chats that owe us a clip time range
 }
 
 // offer is one lookup's buttons. callback_data is capped at 64 bytes, too
@@ -49,6 +50,15 @@ type offer struct {
 	url     string
 	title   string
 	formats []formats.Format
+	clip    jobs.Clip // zero for a full download
+	expires time.Time
+}
+
+// pendingClip is a chat that tapped "Clip a range". The next non-link message
+// is read as a start-end range and stored on the offer behind msgID.
+type pendingClip struct {
+	key     string
+	msgID   int64
 	expires time.Time
 }
 
@@ -64,10 +74,11 @@ func New(cfg Config) *Bot {
 	}
 	cfg.PublicBaseURL = strings.TrimRight(cfg.PublicBaseURL, "/")
 	return &Bot{
-		cfg:    cfg,
-		api:    &api{base: cfg.APIBase, token: cfg.Token, http: &http.Client{}},
-		offers: map[string]*offer{},
-		busy:   map[int64]context.CancelFunc{},
+		cfg:     cfg,
+		api:     &api{base: cfg.APIBase, token: cfg.Token, http: &http.Client{}},
+		offers:  map[string]*offer{},
+		busy:    map[int64]context.CancelFunc{},
+		pending: map[int64]pendingClip{},
 	}
 }
 
@@ -126,10 +137,15 @@ func (b *Bot) handle(ctx context.Context, u update) {
 }
 
 const (
-	helpText     = "Send me a link from YouTube, TikTok, Instagram, Twitter / X, Facebook and more, and I'll send the video, audio or photos back."
+	helpText     = "Send me a link from YouTube, TikTok, Instagram, Twitter / X, Facebook and more, and I'll send the video, audio or photos back. Tap Clip a range to get just a section."
 	groupText    = "I only work in a private chat. Open a chat with me and send the link there."
 	stillWorking = "Still working on your last one."
+	clipAskText  = "Send the part you want as start-end, for example 0:10-1:15."
+	clipExpired  = "That clip request expired. Send the link again."
 )
+
+// errClipRange is what a reply that is not a start-end range gets back.
+var errClipRange = errors.New("Use a range like 0:10-1:15 or 1:02:05-1:03:00.")
 
 var cancelButton = &keyboard{Rows: [][]button{{{Text: "Cancel", Data: "c"}}}}
 
@@ -166,7 +182,11 @@ func (b *Bot) onMessage(ctx context.Context, m *message) {
 		return
 	}
 	if strings.HasPrefix(m.Text, "/") {
+		b.clearPending(m.Chat.ID)
 		reply(helpText)
+		return
+	}
+	if b.handlePendingReply(ctx, m, reply) {
 		return
 	}
 	link := findLink(m.Text)
@@ -196,19 +216,21 @@ func (b *Bot) onMessage(ctx context.Context, m *message) {
 		return
 	}
 	key := newKey()
+	o := &offer{chat: m.Chat.ID, url: link, title: info.Title, formats: info.Formats, expires: time.Now().Add(b.cfg.TTL)}
 	b.mu.Lock()
-	for k, o := range b.offers { // prune here so the map can't grow unbounded
-		if time.Now().After(o.expires) {
+	for k, old := range b.offers { // prune here so the map can't grow unbounded
+		if time.Now().After(old.expires) {
 			delete(b.offers, k)
 		}
 	}
-	b.offers[key] = &offer{chat: m.Chat.ID, url: link, title: info.Title, formats: info.Formats, expires: time.Now().Add(b.cfg.TTL)}
-	b.mu.Unlock()
-	kb := &keyboard{}
-	for i, f := range info.Formats {
-		kb.Rows = append(kb.Rows, []button{{Text: f.Label, Data: fmt.Sprintf("d:%s:%d", key, i)}})
+	for id, p := range b.pending {
+		if time.Now().After(p.expires) {
+			delete(b.pending, id)
+		}
 	}
-	_ = b.api.edit(ctx, m.Chat.ID, msgID, info.Title, kb)
+	b.offers[key] = o
+	b.mu.Unlock()
+	_ = b.api.edit(ctx, m.Chat.ID, msgID, offerText(o), offerKeyboard(o, key))
 }
 
 func (b *Bot) onTap(ctx context.Context, q *callbackQuery) {
@@ -216,13 +238,25 @@ func (b *Bot) onTap(ctx context.Context, q *callbackQuery) {
 	answer := func(toast string) {
 		_ = b.api.call(ctx, "answerCallbackQuery", map[string]string{"callback_query_id": q.ID, "text": toast}, nil)
 	}
-	if q.Data == "c" {
+	switch {
+	case q.Data == "c":
 		answer("")
 		b.mu.Lock()
 		if stop := b.busy[chatID]; stop != nil {
 			stop()
 		}
+		_, hadPrompt := b.pending[chatID]
+		delete(b.pending, chatID)
 		b.mu.Unlock()
+		if hadPrompt {
+			_ = b.api.edit(ctx, chatID, msgID, "Cancelled.", nil)
+		}
+		return
+	case strings.HasPrefix(q.Data, "k:"):
+		b.onClipTap(ctx, chatID, msgID, strings.TrimPrefix(q.Data, "k:"), answer)
+		return
+	case strings.HasPrefix(q.Data, "n:"):
+		b.onRemoveClip(ctx, chatID, msgID, strings.TrimPrefix(q.Data, "n:"), answer)
 		return
 	}
 
@@ -239,9 +273,10 @@ func (b *Bot) onTap(ctx context.Context, q *callbackQuery) {
 	}
 	defer done()
 	answer("")
+	b.clearPending(chatID)
 
-	_ = b.api.edit(ctx, chatID, msgID, "Starting "+f.Label+"...", cancelButton)
-	jobID := b.cfg.Downloads.Start(o.url, f.FormatID, utils.SanitizeTitle(o.title))
+	_ = b.api.edit(ctx, chatID, msgID, "Starting "+f.Label+clipSuffix(o.clip)+"...", cancelButton)
+	jobID := b.cfg.Downloads.Start(o.url, f.FormatID, utils.SanitizeTitle(o.title), o.clip)
 
 	t := time.NewTicker(b.cfg.PollEvery)
 	defer t.Stop()
@@ -263,7 +298,7 @@ func (b *Bot) onTap(ctx context.Context, q *callbackQuery) {
 			_ = b.api.edit(ctx, chatID, msgID, d.Error, nil)
 			return
 		case d.Status == jobs.StatusDone:
-			b.deliver(ctx, chatID, msgID, jobID, o.title, d)
+			b.deliver(ctx, chatID, msgID, jobID, o.title+clipSuffix(o.clip), d)
 			return
 		}
 		if text := progressText(d.Snapshot); text != shown {
@@ -281,13 +316,218 @@ func (b *Bot) offerFor(chatID int64, data string) (*offer, formats.Format, bool)
 		return nil, formats.Format{}, false
 	}
 	i, err := strconv.Atoi(parts[2])
-	b.mu.Lock()
-	o := b.offers[parts[1]]
-	b.mu.Unlock()
-	if err != nil || o == nil || o.chat != chatID || time.Now().After(o.expires) || i < 0 || i >= len(o.formats) {
+	o, ok := b.offerByKey(chatID, parts[1])
+	if err != nil || !ok || i < 0 || i >= len(o.formats) {
 		return nil, formats.Format{}, false
 	}
 	return o, o.formats[i], true
+}
+
+// offerByKey returns a copy of a live offer in this chat, so callers can read
+// its clip without holding the lock.
+func (b *Bot) offerByKey(chatID int64, key string) (*offer, bool) {
+	b.mu.Lock()
+	o := b.offers[key]
+	if o == nil || o.chat != chatID || time.Now().After(o.expires) {
+		b.mu.Unlock()
+		return nil, false
+	}
+	cp := *o
+	b.mu.Unlock()
+	return &cp, true
+}
+
+// onClipTap answers "Clip a range" by asking the chat for a time range. The
+// chat stays free while we wait, so the next message is the reply.
+func (b *Bot) onClipTap(ctx context.Context, chatID, msgID int64, key string, answer func(string)) {
+	if _, ok := b.offerByKey(chatID, key); !ok {
+		answer("")
+		_ = b.api.edit(ctx, chatID, msgID, "This button has expired. Send the link again.", nil)
+		return
+	}
+	b.mu.Lock()
+	busy := b.busy[chatID] != nil
+	if !busy {
+		b.pending[chatID] = pendingClip{key: key, msgID: msgID, expires: time.Now().Add(b.cfg.TTL)}
+	}
+	b.mu.Unlock()
+	if busy {
+		answer(stillWorking)
+		return
+	}
+	answer("")
+	_ = b.api.edit(ctx, chatID, msgID, clipAskText, cancelButton)
+}
+
+// onRemoveClip clears a stored range and puts the full format picker back.
+func (b *Bot) onRemoveClip(ctx context.Context, chatID, msgID int64, key string, answer func(string)) {
+	var text string
+	var kb *keyboard
+	b.mu.Lock()
+	if o := b.offers[key]; o != nil && o.chat == chatID && time.Now().Before(o.expires) {
+		o.clip = jobs.Clip{}
+		text, kb = offerText(o), offerKeyboard(o, key)
+	}
+	b.mu.Unlock()
+	if text == "" {
+		answer("")
+		_ = b.api.edit(ctx, chatID, msgID, "This button has expired. Send the link again.", nil)
+		return
+	}
+	answer("")
+	_ = b.api.edit(ctx, chatID, msgID, text, kb)
+}
+
+// handlePendingReply reads a chat's reply to the clip prompt. It returns true
+// when the message was consumed (a range, or a complaint about one), and false
+// when it is a new link that should go through the normal lookup flow.
+func (b *Bot) handlePendingReply(ctx context.Context, m *message, reply func(string)) bool {
+	b.mu.Lock()
+	p, waiting := b.pending[m.Chat.ID]
+	expired := waiting && time.Now().After(p.expires)
+	if expired {
+		delete(b.pending, m.Chat.ID)
+	}
+	b.mu.Unlock()
+	if !waiting {
+		return false
+	}
+	if expired {
+		if _, err := parseClipRange(m.Text); err == nil {
+			reply(clipExpired)
+			return true
+		}
+		return false
+	}
+
+	clip, err := parseClipRange(m.Text)
+	if err != nil {
+		if utils.ValidateURL(findLink(m.Text)) || strings.Contains(m.Text, "://") {
+			b.clearPending(m.Chat.ID)
+			return false
+		}
+		reply(err.Error())
+		return true
+	}
+	b.applyClip(ctx, m.Chat.ID, p, clip)
+	return true
+}
+
+// applyClip stores the range on the offer behind the prompt and shows the
+// format picker again, now with the range in its heading.
+func (b *Bot) applyClip(ctx context.Context, chatID int64, p pendingClip, clip jobs.Clip) {
+	var text string
+	var kb *keyboard
+	b.mu.Lock()
+	if o := b.offers[p.key]; o != nil && o.chat == chatID && time.Now().Before(o.expires) {
+		o.clip = clip
+		text, kb = offerText(o), offerKeyboard(o, p.key)
+	}
+	delete(b.pending, chatID)
+	b.mu.Unlock()
+	if text == "" {
+		_ = b.api.edit(ctx, chatID, p.msgID, "This link has expired. Send it again.", nil)
+		return
+	}
+	_ = b.api.edit(ctx, chatID, p.msgID, text, kb)
+}
+
+func (b *Bot) clearPending(chatID int64) {
+	b.mu.Lock()
+	delete(b.pending, chatID)
+	b.mu.Unlock()
+}
+
+// offerText is the format picker heading, with the chosen range when set.
+func offerText(o *offer) string {
+	if !o.clip.Enabled() {
+		return o.title
+	}
+	return fmt.Sprintf("%s\nClip %s-%s", o.title, clockText(o.clip.Start), clockText(o.clip.End))
+}
+
+// offerKeyboard lists the formats and the clip controls for one offer.
+func offerKeyboard(o *offer, key string) *keyboard {
+	kb := &keyboard{}
+	for i, f := range o.formats {
+		kb.Rows = append(kb.Rows, []button{{Text: f.Label, Data: fmt.Sprintf("d:%s:%d", key, i)}})
+	}
+	if o.clip.Enabled() {
+		kb.Rows = append(kb.Rows, []button{
+			{Text: "Change clip", Data: "k:" + key},
+			{Text: "Full video", Data: "n:" + key},
+		})
+	} else {
+		kb.Rows = append(kb.Rows, []button{{Text: "Clip a range", Data: "k:" + key}})
+	}
+	return kb
+}
+
+func clipSuffix(c jobs.Clip) string {
+	if !c.Enabled() {
+		return ""
+	}
+	return fmt.Sprintf(" (clip %s-%s)", clockText(c.Start), clockText(c.End))
+}
+
+// clockText formats seconds as 0:30 or 1:02:05 for messages.
+func clockText(sec int) string {
+	h, m, s := sec/3600, (sec%3600)/60, sec%60
+	if h > 0 {
+		return fmt.Sprintf("%d:%02d:%02d", h, m, s)
+	}
+	return fmt.Sprintf("%d:%02d", m, s)
+}
+
+// parseClipRange reads a start-end range such as "0:10-1:15" or "90-120".
+// Each side accepts seconds, m:ss or h:mm:ss. Validation reuses jobs.Clip so
+// the bot rejects exactly what the website rejects.
+func parseClipRange(text string) (jobs.Clip, error) {
+	parts := strings.Split(strings.TrimSpace(text), "-")
+	if len(parts) != 2 {
+		return jobs.Clip{}, errClipRange
+	}
+	start, ok1 := parseClock(parts[0])
+	end, ok2 := parseClock(parts[1])
+	if !ok1 || !ok2 {
+		return jobs.Clip{}, errClipRange
+	}
+	clip := jobs.Clip{Start: start, End: end}
+	if err := clip.Validate(); err != nil {
+		return jobs.Clip{}, err
+	}
+	if !clip.Enabled() {
+		return jobs.Clip{}, errClipRange
+	}
+	return clip, nil
+}
+
+func parseClock(s string) (int, bool) {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return 0, false
+	}
+	parts := strings.Split(s, ":")
+	if len(parts) > 3 {
+		return 0, false
+	}
+	total := 0
+	for i, p := range parts {
+		if p == "" || len(p) > 5 {
+			return 0, false
+		}
+		for _, r := range p {
+			if r < '0' || r > '9' {
+				return 0, false
+			}
+		}
+		n, err := strconv.Atoi(p)
+		if err != nil || (i > 0 && n > 59) {
+			return 0, false
+		}
+		total = total*60 + n
+	}
+	return total, true
 }
 
 func (b *Bot) deliver(ctx context.Context, chatID, msgID int64, jobID, title string, d Download) {
