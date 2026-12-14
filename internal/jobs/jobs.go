@@ -41,6 +41,52 @@ const (
 	StatusFailed  Status = "failed"
 )
 
+// Clip is a time range in seconds from the start of the media. Zero values
+// mean no clip, so the whole file is downloaded.
+type Clip struct {
+	Start int `json:"start,omitempty"`
+	End   int `json:"end,omitempty"`
+}
+
+// Enabled reports whether the clip selects a range.
+func (c Clip) Enabled() bool { return c.Start > 0 || c.End > 0 }
+
+// Validate rejects ranges yt-dlp cannot cut. Messages are shown to users.
+func (c Clip) Validate() error {
+	switch {
+	case c.Start < 0 || c.End < 0:
+		return errors.New("Clip times must be positive.")
+	case !c.Enabled():
+		return nil
+	case c.End <= c.Start:
+		return errors.New("Clip end must be after the start.")
+	case c.End > 24*60*60:
+		return errors.New("Clips can be at most 24 hours long.")
+	}
+	return nil
+}
+
+// Section is the yt-dlp --download-sections value, or "" when no clip is set.
+func (c Clip) Section() string {
+	if !c.Enabled() {
+		return ""
+	}
+	return fmt.Sprintf("*%d-%d", c.Start, c.End)
+}
+
+// clipLabel names a clip in a filename: 30s, 1m30s, 1h02m05s.
+func clipLabel(sec int) string {
+	h, m, s := sec/3600, (sec%3600)/60, sec%60
+	switch {
+	case h > 0:
+		return fmt.Sprintf("%dh%02dm%02ds", h, m, s)
+	case m > 0:
+		return fmt.Sprintf("%dm%02ds", m, s)
+	default:
+		return fmt.Sprintf("%ds", s)
+	}
+}
+
 type Config struct {
 	Dir           string        // where finished files live
 	MaxConcurrent int           // simultaneous yt-dlp processes
@@ -57,6 +103,7 @@ type Job struct {
 	url      string
 	format   string
 	title    string
+	clip     Clip
 	cancel   context.CancelFunc
 	mu       sync.RWMutex
 	status   Status
@@ -120,6 +167,9 @@ func (j *Job) File() (path, filename string, ok bool) {
 	name := j.title + filepath.Ext(j.path)
 	if lang, _, isSubtitle := formats.ParseSubtitleFormat(j.format); isSubtitle {
 		name = j.title + "." + lang + filepath.Ext(j.path)
+	} else if j.clip.Enabled() {
+		name = fmt.Sprintf("%s (clip %s-%s)%s", j.title,
+			clipLabel(j.clip.Start), clipLabel(j.clip.End), filepath.Ext(j.path))
 	}
 	return j.path, name, true
 }
@@ -160,8 +210,13 @@ func NewManager(cfg Config) (*Manager, error) {
 // Start returns an existing job for the same url+format (so repeat clicks and
 // repeat visitors reuse an in-progress or finished download) or starts a new one.
 func (m *Manager) Start(videoURL, format, title string) *Job {
-	sum := sha256.Sum256([]byte(videoURL + "\x00" + format))
-	key := hex.EncodeToString(sum[:])
+	return m.StartClip(videoURL, format, title, Clip{})
+}
+
+// StartClip is Start with an optional time range. The job key includes the
+// clip, so one user's 30 second cut is never served to another.
+func (m *Manager) StartClip(videoURL, format, title string, clip Clip) *Job {
+	key := jobKey(videoURL, format, clip)
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -181,13 +236,24 @@ func (m *Manager) Start(videoURL, format, title string) *Job {
 
 	ctx, cancel := context.WithTimeout(context.Background(), m.cfg.JobTimeout)
 	j := &Job{
-		ID: newID(), key: key, url: videoURL, format: format, title: title,
+		ID: newID(), key: key, url: videoURL, format: format, title: title, clip: clip,
 		cancel: cancel, status: StatusQueued, seen: time.Now(), users: 1,
 	}
 	m.byID[j.ID] = j
 	m.byK[key] = j
 	go m.run(ctx, j)
 	return j
+}
+
+// jobKey is the dedupe key. A full download keeps the original url+format
+// hash; a clipped job hashes the range too so it gets its own job.
+func jobKey(videoURL, format string, clip Clip) string {
+	raw := videoURL + "\x00" + format
+	if clip.Enabled() {
+		raw += fmt.Sprintf("\x00%d-%d", clip.Start, clip.End)
+	}
+	sum := sha256.Sum256([]byte(raw))
+	return hex.EncodeToString(sum[:])
 }
 
 func (m *Manager) Get(id string) (*Job, bool) {
@@ -308,7 +374,13 @@ func (m *Manager) download(ctx context.Context, j *Job, prefix string) (string, 
 }
 
 func (m *Manager) runYTDLP(ctx context.Context, j *Job, prefix string, useProxy bool) (string, error) {
-	args := ytdlp.DownloadArgs(j.url, j.format, prefix+".%(ext)s", useProxy)
+	args := ytdlp.DownloadArgs(ytdlp.DownloadOpts{
+		URL:         j.url,
+		FormatID:    j.format,
+		OutTemplate: prefix + ".%(ext)s",
+		Section:     j.clip.Section(),
+		UseProxy:    useProxy,
+	})
 	return m.runProcess(ctx, j, args, func() (string, error) { return findOutput(prefix) })
 }
 

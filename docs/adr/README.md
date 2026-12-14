@@ -20,6 +20,7 @@ someone (including future you) might want to undo.
 | 0012 | [Progressive Web App (PWA) support](0012-pwa-support.md)            | Accepted |
 | 0013 | [Opt-in Telegram bot front end](0013-telegram-bot.md)               | Accepted |
 | 0014 | [Captions as first-class downloads](0014-captions.md)               | Accepted |
+| 0015 | [Clip downloads by time range](0015-clip-downloads.md)              | Accepted |
 
 ## Template
 

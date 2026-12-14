@@ -539,6 +539,81 @@ body {
   background: rgba(251, 191, 36, 0.1);
 }
 
+/* Optional clip range, shown under the format picker for video and audio. */
+.clip-row {
+  margin-top: 14px;
+}
+
+.clip-row[hidden] {
+  display: none;
+}
+
+.clip-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--muted);
+  cursor: pointer;
+  user-select: none;
+}
+
+.clip-toggle input {
+  width: 16px;
+  height: 16px;
+  accent-color: #ffffff;
+  cursor: pointer;
+}
+
+.clip-inputs {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.clip-inputs[hidden] {
+  display: none;
+}
+
+.clip-input {
+  width: 84px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 0.9rem;
+  text-align: center;
+}
+
+.clip-input:focus {
+  outline: none;
+  border-color: #ffffff;
+}
+
+.clip-input::placeholder {
+  color: var(--muted);
+}
+
+.clip-sep {
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.clip-hint {
+  flex-basis: 100%;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
+.clip-hint.error {
+  color: #fca5a5;
+}
+
 .download-btn {
   display: flex;
   align-items: center;

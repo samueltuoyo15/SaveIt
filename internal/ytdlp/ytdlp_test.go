@@ -29,12 +29,12 @@ func TestIsYouTubeURL(t *testing.T) {
 func TestDownloadArgsProxyToggle(t *testing.T) {
 	t.Setenv("YTDLP_PROXY_URL", "http://u:p@proxy.local:823")
 
-	direct := DownloadArgs("https://x.com/u/status/1", "best", "/tmp/out.%(ext)s", false)
+	direct := DownloadArgs(DownloadOpts{URL: "https://x.com/u/status/1", FormatID: "best", OutTemplate: "/tmp/out.%(ext)s"})
 	if slices.Contains(direct, "--proxy") {
 		t.Fatalf("direct DownloadArgs must not contain --proxy: %v", direct)
 	}
 
-	proxied := DownloadArgs("https://www.youtube.com/watch?v=1", "best", "/tmp/out.%(ext)s", true)
+	proxied := DownloadArgs(DownloadOpts{URL: "https://www.youtube.com/watch?v=1", FormatID: "best", OutTemplate: "/tmp/out.%(ext)s", UseProxy: true})
 	if !slices.Contains(proxied, "--proxy") {
 		t.Fatalf("proxied DownloadArgs must contain --proxy: %v", proxied)
 	}
@@ -61,5 +61,23 @@ func TestSubtitleArgs(t *testing.T) {
 	auto := SubtitleArgs("https://youtu.be/abc", "en", true, "/tmp/out.%(ext)s", false)
 	if !slices.Contains(auto, "--write-auto-subs") || slices.Contains(auto, "--write-subs") {
 		t.Fatalf("auto captions must use --write-auto-subs only: %v", auto)
+	}
+}
+
+func TestDownloadArgsSection(t *testing.T) {
+	t.Setenv("YTDLP_PROXY_URL", "")
+
+	full := DownloadArgs(DownloadOpts{URL: "https://youtu.be/abc", FormatID: "22", OutTemplate: "/tmp/out.%(ext)s"})
+	if slices.Contains(full, "--download-sections") {
+		t.Fatalf("a full download must not pass --download-sections: %v", full)
+	}
+
+	clip := DownloadArgs(DownloadOpts{URL: "https://youtu.be/abc", FormatID: "22", OutTemplate: "/tmp/out.%(ext)s", Section: "*30-75"})
+	i := slices.Index(clip, "--download-sections")
+	if i < 0 || i+1 >= len(clip) || clip[i+1] != "*30-75" {
+		t.Fatalf("--download-sections must carry the range: %v", clip)
+	}
+	if clip[len(clip)-1] != "https://youtu.be/abc" {
+		t.Fatalf("url must stay the last argument: %v", clip)
 	}
 }

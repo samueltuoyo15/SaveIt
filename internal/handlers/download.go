@@ -12,6 +12,8 @@ import (
 	"regexp"
 	"strings"
 
+	"Saveit/internal/formats"
+	"Saveit/internal/jobs"
 	"Saveit/utils"
 )
 
@@ -20,7 +22,8 @@ var (
 	jobIDRegex    = regexp.MustCompile(`^[a-f0-9]{24}$`)
 )
 
-// StartDownload: POST /api/download {url, format, title} -> job snapshot.
+// StartDownload: POST /api/download {url, format, title, start?, end?} -> job snapshot.
+// start and end are optional seconds that clip the download to a time range.
 func (h *Handler) StartDownload(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
@@ -30,6 +33,8 @@ func (h *Handler) StartDownload(w http.ResponseWriter, r *http.Request) {
 		URL    string `json:"url"`
 		Format string `json:"format"`
 		Title  string `json:"title"`
+		Start  int    `json:"start"`
+		End    int    `json:"end"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<10)).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body")
@@ -46,8 +51,22 @@ func (h *Handler) StartDownload(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid format")
 		return
 	}
-	job := h.Jobs.Start(req.URL, req.Format, utils.SanitizeTitle(req.Title))
-	log.Printf("[download] start job=%s url=%s format=%s title=%q ip=%s", job.ID, req.URL, req.Format, req.Title, clientIP)
+	clip := jobs.Clip{Start: req.Start, End: req.End}
+	if err := clip.Validate(); err != nil {
+		log.Printf("[download] invalid clip start=%d end=%d url=%s ip=%s", req.Start, req.End, req.URL, clientIP)
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if clip.Enabled() {
+		_, _, isSubtitle := formats.ParseSubtitleFormat(req.Format)
+		if isSubtitle || strings.HasPrefix(req.Format, "photo-") {
+			writeError(w, http.StatusBadRequest, "Clips are only available for video and audio.")
+			return
+		}
+	}
+	job := h.Jobs.StartClip(req.URL, req.Format, utils.SanitizeTitle(req.Title), clip)
+	log.Printf("[download] start job=%s url=%s format=%s clip=%d-%d title=%q ip=%s",
+		job.ID, req.URL, req.Format, clip.Start, clip.End, req.Title, clientIP)
 	writeJSON(w, http.StatusAccepted, job.Snapshot())
 }
 

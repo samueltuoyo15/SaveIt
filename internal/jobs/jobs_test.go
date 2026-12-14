@@ -1,6 +1,8 @@
 package jobs
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -154,4 +156,78 @@ func TestFindSubtitlePrefersSRT(t *testing.T) {
 	if _, err := findSubtitle(prefix, "de"); err == nil {
 		t.Error("missing captions must return an error")
 	}
+}
+
+func TestClipValidate(t *testing.T) {
+	cases := []struct {
+		clip Clip
+		ok   bool
+	}{
+		{Clip{}, true},
+		{Clip{End: 30}, true},
+		{Clip{Start: 10, End: 30}, true},
+		{Clip{Start: 30}, false},
+		{Clip{Start: 30, End: 30}, false},
+		{Clip{Start: -1, End: 30}, false},
+		{Clip{End: 24*60*60 + 1}, false},
+	}
+	for _, tc := range cases {
+		err := tc.clip.Validate()
+		if (err == nil) != tc.ok {
+			t.Errorf("Validate(%+v) error = %v, want ok=%v", tc.clip, err, tc.ok)
+		}
+	}
+}
+
+func TestClipSection(t *testing.T) {
+	if got := (Clip{}).Section(); got != "" {
+		t.Errorf("no clip section = %q, want empty", got)
+	}
+	if got := (Clip{Start: 30, End: 75}).Section(); got != "*30-75" {
+		t.Errorf("clip section = %q, want *30-75", got)
+	}
+	if got := (Clip{End: 30}).Section(); got != "*0-30" {
+		t.Errorf("clip without start = %q, want *0-30", got)
+	}
+}
+
+func TestJobKeyIncludesClip(t *testing.T) {
+	base := jobKey("https://youtu.be/x", "22", Clip{})
+	same := jobKey("https://youtu.be/x", "22", Clip{})
+	if base != same {
+		t.Fatal("identical requests must share a key")
+	}
+	if got, want := jobKey("https://youtu.be/x", "22", Clip{}), hexKey("https://youtu.be/x\x0022"); got != want {
+		t.Errorf("unclipped key changed: %s != %s", got, want)
+	}
+	a := jobKey("https://youtu.be/x", "22", Clip{Start: 30, End: 60})
+	b := jobKey("https://youtu.be/x", "22", Clip{Start: 30, End: 90})
+	if a == base || b == base || a == b {
+		t.Fatal("clips must get their own job keys")
+	}
+}
+
+func TestClipFilename(t *testing.T) {
+	j := &Job{status: StatusDone, path: "/tmp/abc.mp4", title: "My Video", format: "22", clip: Clip{Start: 30, End: 75}}
+	_, name, ok := j.File()
+	if !ok {
+		t.Fatal("finished job should have a file")
+	}
+	if name != "My Video (clip 30s-1m15s).mp4" {
+		t.Errorf("clip filename = %q", name)
+	}
+}
+
+func TestClipLabel(t *testing.T) {
+	cases := map[int]string{0: "0s", 30: "30s", 75: "1m15s", 3600: "1h00m00s", 3725: "1h02m05s"}
+	for sec, want := range cases {
+		if got := clipLabel(sec); got != want {
+			t.Errorf("clipLabel(%d) = %q, want %q", sec, got, want)
+		}
+	}
+}
+
+func hexKey(s string) string {
+	sum := sha256.Sum256([]byte(s))
+	return hex.EncodeToString(sum[:])
 }

@@ -368,3 +368,20 @@ func TestParseSubtitleFormat(t *testing.T) {
 		}
 	}
 }
+
+func TestParseInfoDuration(t *testing.T) {
+	raw := map[string]any{
+		"id": "x", "title": "T", "duration": 212.6,
+		"formats": []map[string]any{
+			{"format_id": "18", "ext": "mp4", "height": 360, "vcodec": "avc1", "acodec": "mp4a.40.2"},
+		},
+	}
+	data, _ := json.Marshal(raw)
+	info, err := ParseInfo(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Duration != 213 {
+		t.Errorf("duration = %d, want 213", info.Duration)
+	}
+}
