@@ -366,6 +366,10 @@
                                 <input type="text" id="clip-end" class="clip-input" placeholder="0:30"
                                     autocomplete="off" aria-label="Clip end time">
                             </div>
+                            <label class="clip-toggle" id="clip-gif-row" for="clip-gif" hidden>
+                                <input type="checkbox" id="clip-gif" onchange="validateClipLive(); if (!activeJob) resetDownloadUI();">
+                                <span>Save as GIF (max 15s)</span>
+                            </label>
                             <span class="clip-hint" id="clip-hint" role="alert"></span>
                         </div>
                     </div>
@@ -794,6 +798,8 @@
             destroyClipPlayer();
             const clipEnabled = document.getElementById('clip-enabled');
             if (clipEnabled) clipEnabled.checked = false;
+            const clipGif = document.getElementById('clip-gif');
+            if (clipGif) clipGif.checked = false;
             ['clip-start', 'clip-end'].forEach(id => {
                 const el = document.getElementById(id);
                 if (el) {
@@ -939,6 +945,8 @@
             const row = document.getElementById('clip-row');
             if (!enabled || !inputs) return;
             const active = enabled.checked && (!row || !row.hidden);
+            const gifRow = document.getElementById('clip-gif-row');
+            if (gifRow) gifRow.hidden = !(active && currentKind === 'video');
             inputs.hidden = !enabled.checked;
             if (previewBtn) {
                 const ytID = currentInfo && extractYouTubeID(currentInfo.url || '');
@@ -1061,7 +1069,11 @@
             if (duration > 0 && end > duration) {
                 return { ok: false, error: 'The video ends at ' + formatClock(duration) + '.' };
             }
-            return { ok: true, clip: { start, end } };
+            const gif = currentKind === 'video' && !!document.getElementById('clip-gif')?.checked;
+            if (gif && end - start > 15) {
+                return { ok: false, error: 'GIF clips can be at most 15 seconds long.' };
+            }
+            return { ok: true, clip: { start, end, gif } };
         }
 
         function setKind(kind) {
@@ -1236,6 +1248,7 @@
                 }
                 return ['Getting your photo ready · ' + Math.floor(job.progress || 0) + '%', 'It will save to your device automatically.'];
             }
+            if (job.phase === 'converting') return ['Almost done...', 'Converting your clip to a GIF.'];
             if (job.phase === 'merging') return ['Almost done...', 'Joining the video and sound together.'];
             let title = 'Getting your clip ready';
             if (!clip) {
@@ -1290,6 +1303,7 @@
                 if (clipState.clip) {
                     payload.start = clipState.clip.start;
                     payload.end = clipState.clip.end;
+                    if (clipState.clip.gif) payload.gif = true;
                 }
                 const res = await fetchWithRetry('/api/download', {
                     method: 'POST',

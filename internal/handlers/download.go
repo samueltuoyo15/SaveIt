@@ -22,8 +22,9 @@ var (
 	jobIDRegex    = regexp.MustCompile(`^[a-f0-9]{24}$`)
 )
 
-// StartDownload: POST /api/download {url, format, title, start?, end?} -> job snapshot.
-// start and end are optional seconds that clip the download to a time range.
+// StartDownload: POST /api/download {url, format, title, start?, end?, gif?} -> job snapshot.
+// start and end are optional seconds that clip the download to a time range;
+// gif encodes a short video clip (at most 15s) into a looped GIF.
 func (h *Handler) StartDownload(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
@@ -35,6 +36,7 @@ func (h *Handler) StartDownload(w http.ResponseWriter, r *http.Request) {
 		Title  string `json:"title"`
 		Start  int    `json:"start"`
 		End    int    `json:"end"`
+		GIF    bool   `json:"gif"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<10)).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body")
@@ -51,9 +53,9 @@ func (h *Handler) StartDownload(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid format")
 		return
 	}
-	clip := jobs.Clip{Start: req.Start, End: req.End}
+	clip := jobs.Clip{Start: req.Start, End: req.End, GIF: req.GIF}
 	if err := clip.Validate(); err != nil {
-		log.Printf("[download] invalid clip start=%d end=%d url=%s ip=%s", req.Start, req.End, req.URL, clientIP)
+		log.Printf("[download] invalid clip start=%d end=%d gif=%v url=%s ip=%s", req.Start, req.End, req.GIF, req.URL, clientIP)
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
@@ -63,11 +65,21 @@ func (h *Handler) StartDownload(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, "Clips are only available for video and audio.")
 			return
 		}
+		if clip.GIF && isAudioOnlyFormat(req.Format) {
+			writeError(w, http.StatusBadRequest, "GIF export is only available for video formats.")
+			return
+		}
 	}
 	job := h.Jobs.StartClip(req.URL, req.Format, utils.SanitizeTitle(req.Title), clip)
-	log.Printf("[download] start job=%s url=%s format=%s clip=%d-%d title=%q ip=%s",
-		job.ID, req.URL, req.Format, clip.Start, clip.End, req.Title, clientIP)
+	log.Printf("[download] start job=%s url=%s format=%s clip=%d-%d gif=%v title=%q ip=%s",
+		job.ID, req.URL, req.Format, clip.Start, clip.End, clip.GIF, req.Title, clientIP)
 	writeJSON(w, http.StatusAccepted, job.Snapshot())
+}
+
+func isAudioOnlyFormat(format string) bool {
+	f := strings.ToLower(format)
+	return !strings.Contains(f, "+") && (strings.Contains(f, "audio") ||
+		f == "139" || f == "140" || f == "141" || f == "249" || f == "250" || f == "251")
 }
 
 // CancelDownload: POST /api/download/cancel?id=... (also accepts sendBeacon).
@@ -157,6 +169,7 @@ var mediaTypes = map[string]string{
 	".jpeg": "image/jpeg",
 	".png":  "image/png",
 	".webp": "image/webp",
+	".gif":  "image/gif",
 	".zip":  "application/zip",
 	".srt":  "application/x-subrip",
 	".vtt":  "text/vtt",
