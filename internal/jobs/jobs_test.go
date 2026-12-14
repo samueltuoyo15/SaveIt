@@ -125,3 +125,33 @@ func TestEvictIfOverLimit(t *testing.T) {
 		t.Fatal("newest job j2 should have been kept")
 	}
 }
+
+func TestSubtitleFilenameCarriesLanguage(t *testing.T) {
+	j := &Job{status: StatusDone, path: "/tmp/abc.en.srt", title: "My Video", format: "subs-en"}
+	_, name, ok := j.File()
+	if !ok {
+		t.Fatal("finished job should have a file")
+	}
+	if name != "My Video.en.srt" {
+		t.Errorf("caption filename = %q, want language suffix", name)
+	}
+}
+
+func TestFindSubtitlePrefersSRT(t *testing.T) {
+	prefix := filepath.Join(t.TempDir(), "job")
+	for _, ext := range []string{"en.vtt", "en.srt"} {
+		if err := os.WriteFile(prefix+"."+ext, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := findSubtitle(prefix, "en")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if filepath.Ext(got) != ".srt" {
+		t.Errorf("findSubtitle picked %q, want the converted SRT", got)
+	}
+	if _, err := findSubtitle(prefix, "de"); err == nil {
+		t.Error("missing captions must return an error")
+	}
+}

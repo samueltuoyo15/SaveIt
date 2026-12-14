@@ -243,3 +243,128 @@ func TestParseInfoBlocksActiveLiveStream(t *testing.T) {
 		t.Fatalf("expected finished was_live stream to succeed, got err=%v info=%+v", err, info)
 	}
 }
+
+func TestParseInfoSubtitlesPreferHumanAndCap(t *testing.T) {
+	human := map[string]any{}
+	for _, lang := range []string{"de", "fr", "en", "es", "it", "ja", "ko", "ru", "pt", "nl", "pl", "sv", "da", "tr"} {
+		human[lang] = []map[string]any{{"ext": "vtt"}}
+	}
+	raw := map[string]any{
+		"id": "x", "title": "T", "language": "es",
+		"formats": []map[string]any{
+			{"format_id": "18", "ext": "mp4", "height": 360, "vcodec": "avc1", "acodec": "mp4a.40.2"},
+		},
+		"subtitles": human,
+		"automatic_captions": map[string]any{
+			"en": []map[string]any{{"ext": "vtt"}},
+		},
+	}
+	data, _ := json.Marshal(raw)
+	info, err := ParseInfo(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(info.Subtitles) != maxHumanSubtitles {
+		t.Fatalf("got %d subtitles, want %d", len(info.Subtitles), maxHumanSubtitles)
+	}
+	if info.Subtitles[0].Lang != "es" {
+		t.Errorf("original language must come first, got %q", info.Subtitles[0].Lang)
+	}
+	if info.Subtitles[1].Lang != "en" {
+		t.Errorf("English must come second, got %q", info.Subtitles[1].Lang)
+	}
+	if info.Subtitles[0].FormatID != "subs-es" {
+		t.Errorf("format id = %q, want subs-es", info.Subtitles[0].FormatID)
+	}
+	for _, s := range info.Subtitles {
+		if s.Auto {
+			t.Errorf("%q must not be auto when human captions exist", s.Lang)
+		}
+	}
+}
+
+func TestParseInfoAutoCaptionsFallback(t *testing.T) {
+	raw := map[string]any{
+		"id": "x", "title": "T", "language": "pt-BR",
+		"formats": []map[string]any{
+			{"format_id": "18", "ext": "mp4", "height": 360, "vcodec": "avc1", "acodec": "mp4a.40.2"},
+		},
+		"automatic_captions": map[string]any{
+			"pt-BR": []map[string]any{{"ext": "vtt"}},
+			"en":    []map[string]any{{"ext": "vtt"}},
+			"es":    []map[string]any{{"ext": "vtt"}},
+			"ja":    []map[string]any{{"ext": "vtt"}},
+			"zz":    []map[string]any{{"ext": "vtt"}},
+		},
+	}
+	data, _ := json.Marshal(raw)
+	info, err := ParseInfo(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(info.Subtitles) != 4 {
+		t.Fatalf("got %d auto subtitles, want 4: %+v", len(info.Subtitles), info.Subtitles)
+	}
+	if info.Subtitles[0].Lang != "pt-BR" || !info.Subtitles[0].Auto {
+		t.Errorf("original language must lead and be marked auto: %+v", info.Subtitles[0])
+	}
+	if info.Subtitles[0].FormatID != "subs-auto-pt-BR" {
+		t.Errorf("format id = %q, want subs-auto-pt-BR", info.Subtitles[0].FormatID)
+	}
+	for _, s := range info.Subtitles {
+		if s.Lang == "zz" {
+			t.Error("languages outside the fallback list must be skipped")
+		}
+	}
+}
+
+func TestParseInfoSkipsLiveChatSubtitles(t *testing.T) {
+	raw := map[string]any{
+		"id": "x", "title": "T",
+		"formats": []map[string]any{
+			{"format_id": "18", "ext": "mp4", "height": 360, "vcodec": "avc1", "acodec": "mp4a.40.2"},
+		},
+		"subtitles": map[string]any{
+			"live_chat": []map[string]any{{"ext": "json"}},
+			"en":        []map[string]any{{"ext": "vtt", "name": "English"}},
+		},
+	}
+	data, _ := json.Marshal(raw)
+	info, err := ParseInfo(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(info.Subtitles) != 1 || info.Subtitles[0].Lang != "en" {
+		t.Fatalf("live chat is not a caption track: %+v", info.Subtitles)
+	}
+	if info.Subtitles[0].Label != "English" {
+		t.Errorf("label = %q, want the site's track name", info.Subtitles[0].Label)
+	}
+}
+
+func TestParseSubtitleFormat(t *testing.T) {
+	cases := []struct {
+		in   string
+		lang string
+		auto bool
+		ok   bool
+	}{
+		{"subs-en", "en", false, true},
+		{"subs-auto-en", "en", true, true},
+		{"subs-pt-BR", "pt-BR", false, true},
+		{"subs-", "", false, false},
+		{"subs-auto-", "", false, false},
+		{"subs-../../etc", "", false, false},
+		{"22", "", false, false},
+		{"photo-1", "", false, false},
+	}
+	for _, tc := range cases {
+		lang, auto, ok := ParseSubtitleFormat(tc.in)
+		if lang != tc.lang || auto != tc.auto || ok != tc.ok {
+			t.Errorf("ParseSubtitleFormat(%q) = (%q, %v, %v), want (%q, %v, %v)",
+				tc.in, lang, auto, ok, tc.lang, tc.auto, tc.ok)
+		}
+	}
+}

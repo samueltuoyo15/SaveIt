@@ -636,6 +636,7 @@ body {
   justify-content: space-between;
   gap: 12px;
   margin-bottom: 12px;
+  flex-wrap: wrap;
 }
 
 .format-head .format-label {
@@ -735,7 +736,8 @@ body {
   }
 
   .seg-btn {
-    padding: 6px 12px;
+    padding: 5px 9px;
+    font-size: 0.78rem;
   }
 }
 

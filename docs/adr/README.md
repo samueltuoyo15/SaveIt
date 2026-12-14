@@ -19,6 +19,7 @@ someone (including future you) might want to undo.
 | 0011 | [Lightweight Redis download stats](0011-redis-download-stats.md)    | Accepted |
 | 0012 | [Progressive Web App (PWA) support](0012-pwa-support.md)            | Accepted |
 | 0013 | [Opt-in Telegram bot front end](0013-telegram-bot.md)               | Accepted |
+| 0014 | [Captions as first-class downloads](0014-captions.md)               | Accepted |
 
 ## Template
 

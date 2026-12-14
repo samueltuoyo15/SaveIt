@@ -39,3 +39,27 @@ func TestDownloadArgsProxyToggle(t *testing.T) {
 		t.Fatalf("proxied DownloadArgs must contain --proxy: %v", proxied)
 	}
 }
+
+func TestSubtitleArgs(t *testing.T) {
+	t.Setenv("YTDLP_PROXY_URL", "")
+
+	manual := SubtitleArgs("https://youtu.be/abc", "en", false, "/tmp/out.%(ext)s", false)
+	if !slices.Contains(manual, "--write-subs") || slices.Contains(manual, "--write-auto-subs") {
+		t.Fatalf("manual captions must use --write-subs only: %v", manual)
+	}
+	if !slices.Contains(manual, "--skip-download") || !slices.Contains(manual, "--convert-subs") {
+		t.Fatalf("captions must be fetched without media and converted: %v", manual)
+	}
+	i := slices.Index(manual, "--sub-langs")
+	if i < 0 || i+1 >= len(manual) || manual[i+1] != "en" {
+		t.Fatalf("--sub-langs must carry the language: %v", manual)
+	}
+	if last := manual[len(manual)-1]; last != "https://youtu.be/abc" {
+		t.Fatalf("url must be the last argument: %v", manual)
+	}
+
+	auto := SubtitleArgs("https://youtu.be/abc", "en", true, "/tmp/out.%(ext)s", false)
+	if !slices.Contains(auto, "--write-auto-subs") || slices.Contains(auto, "--write-subs") {
+		t.Fatalf("auto captions must use --write-auto-subs only: %v", auto)
+	}
+}
