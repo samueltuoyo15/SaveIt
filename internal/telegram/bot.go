@@ -46,12 +46,13 @@ type Bot struct {
 // offer is one lookup's buttons. callback_data is capped at 64 bytes, too
 // small for a URL, so buttons carry "d:<key>:<index>" into this map instead.
 type offer struct {
-	chat    int64
-	url     string
-	title   string
-	formats []formats.Format
-	clip    jobs.Clip // zero for a full download
-	expires time.Time
+	chat      int64
+	url       string
+	title     string
+	formats   []formats.Format
+	subtitles []formats.Subtitle
+	clip      jobs.Clip // zero for a full download
+	expires   time.Time
 }
 
 // pendingClip is a chat that tapped "Clip a range". The next non-link message
@@ -211,12 +212,19 @@ func (b *Bot) onMessage(ctx context.Context, m *message) {
 		return
 	}
 	var info formats.VideoInfo
-	if err := json.Unmarshal(raw, &info); err != nil || len(info.Formats) == 0 {
+	if err := json.Unmarshal(raw, &info); err != nil || (len(info.Formats) == 0 && len(info.Subtitles) == 0) {
 		_ = b.api.edit(ctx, m.Chat.ID, msgID, "No downloadable formats were found for this link.", nil)
 		return
 	}
 	key := newKey()
-	o := &offer{chat: m.Chat.ID, url: link, title: info.Title, formats: info.Formats, expires: time.Now().Add(b.cfg.TTL)}
+	o := &offer{
+		chat:      m.Chat.ID,
+		url:       link,
+		title:     info.Title,
+		formats:   info.Formats,
+		subtitles: info.Subtitles,
+		expires:   time.Now().Add(b.cfg.TTL),
+	}
 	b.mu.Lock()
 	for k, old := range b.offers { // prune here so the map can't grow unbounded
 		if time.Now().After(old.expires) {
@@ -230,6 +238,10 @@ func (b *Bot) onMessage(ctx context.Context, m *message) {
 	}
 	b.offers[key] = o
 	b.mu.Unlock()
+	if len(o.formats) == 0 {
+		_ = b.api.edit(ctx, m.Chat.ID, msgID, o.title+"\nSelect a caption track:", subtitlesKeyboard(key, o))
+		return
+	}
 	_ = b.api.edit(ctx, m.Chat.ID, msgID, offerText(o), offerKeyboard(o, key))
 }
 
@@ -258,9 +270,24 @@ func (b *Bot) onTap(ctx context.Context, q *callbackQuery) {
 	case strings.HasPrefix(q.Data, "n:"):
 		b.onRemoveClip(ctx, chatID, msgID, strings.TrimPrefix(q.Data, "n:"), answer)
 		return
+	case strings.HasPrefix(q.Data, "s:") || strings.HasPrefix(q.Data, "b:"):
+		answer("")
+		showSubs := strings.HasPrefix(q.Data, "s:")
+		key := q.Data[2:]
+		o, ok := b.offerByKey(chatID, key)
+		if !ok {
+			_ = b.api.edit(ctx, chatID, msgID, "This button has expired. Send the link again.", nil)
+			return
+		}
+		if showSubs {
+			_ = b.api.edit(ctx, chatID, msgID, o.title+"\nSelect a caption track:", subtitlesKeyboard(key, o))
+			return
+		}
+		_ = b.api.edit(ctx, chatID, msgID, offerText(o), offerKeyboard(o, key))
+		return
 	}
 
-	o, f, ok := b.offerFor(chatID, q.Data)
+	o, formatID, label, isSub, ok := b.offerFor(chatID, q.Data)
 	if !ok {
 		answer("")
 		_ = b.api.edit(ctx, chatID, msgID, "This button has expired. Send the link again.", nil)
@@ -275,8 +302,12 @@ func (b *Bot) onTap(ctx context.Context, q *callbackQuery) {
 	answer("")
 	b.clearPending(chatID)
 
-	_ = b.api.edit(ctx, chatID, msgID, "Starting "+f.Label+clipSuffix(o.clip)+"...", cancelButton)
-	jobID := b.cfg.Downloads.Start(o.url, f.FormatID, utils.SanitizeTitle(o.title), o.clip)
+	clip := o.clip
+	if isSub {
+		clip = jobs.Clip{}
+	}
+	_ = b.api.edit(ctx, chatID, msgID, "Starting "+label+clipSuffix(clip)+"...", cancelButton)
+	jobID := b.cfg.Downloads.Start(o.url, formatID, utils.SanitizeTitle(o.title), clip)
 
 	t := time.NewTicker(b.cfg.PollEvery)
 	defer t.Stop()
@@ -298,7 +329,7 @@ func (b *Bot) onTap(ctx context.Context, q *callbackQuery) {
 			_ = b.api.edit(ctx, chatID, msgID, d.Error, nil)
 			return
 		case d.Status == jobs.StatusDone:
-			b.deliver(ctx, chatID, msgID, jobID, o.title+clipSuffix(o.clip), d)
+			b.deliver(ctx, chatID, msgID, jobID, o.title+clipSuffix(clip), d)
 			return
 		}
 		if text := progressText(d.Snapshot); text != shown {
@@ -308,19 +339,51 @@ func (b *Bot) onTap(ctx context.Context, q *callbackQuery) {
 	}
 }
 
-// offerFor resolves "d:<key>:<index>" to a live offer in this chat. Buttons
-// from before a restart, after the TTL, or from another chat resolve to nothing.
-func (b *Bot) offerFor(chatID int64, data string) (*offer, formats.Format, bool) {
+// offerFor resolves "d:<key>:<index>" (media) or "sub:<key>:<index>" (captions)
+// to a live offer in this chat. Buttons from before a restart, after the TTL,
+// or from another chat resolve to nothing.
+func (b *Bot) offerFor(chatID int64, data string) (*offer, string, string, bool, bool) {
 	parts := strings.Split(data, ":")
-	if len(parts) != 3 || parts[0] != "d" {
-		return nil, formats.Format{}, false
+	if len(parts) != 3 {
+		return nil, "", "", false, false
 	}
 	i, err := strconv.Atoi(parts[2])
 	o, ok := b.offerByKey(chatID, parts[1])
-	if err != nil || !ok || i < 0 || i >= len(o.formats) {
-		return nil, formats.Format{}, false
+	if err != nil || !ok || i < 0 {
+		return nil, "", "", false, false
 	}
-	return o, o.formats[i], true
+	switch parts[0] {
+	case "d":
+		if i >= len(o.formats) {
+			return nil, "", "", false, false
+		}
+		return o, o.formats[i].FormatID, o.formats[i].Label, false, true
+	case "sub":
+		if i >= len(o.subtitles) {
+			return nil, "", "", false, false
+		}
+		return o, o.subtitles[i].FormatID, subtitleLabel(o.subtitles[i]), true, true
+	default:
+		return nil, "", "", false, false
+	}
+}
+
+func subtitlesKeyboard(key string, o *offer) *keyboard {
+	kb := &keyboard{}
+	for i, sub := range o.subtitles {
+		kb.Rows = append(kb.Rows, []button{{Text: subtitleLabel(sub), Data: fmt.Sprintf("sub:%s:%d", key, i)}})
+	}
+	if len(o.formats) > 0 {
+		kb.Rows = append(kb.Rows, []button{{Text: "Back", Data: "b:" + key}})
+	}
+	return kb
+}
+
+func subtitleLabel(sub formats.Subtitle) string {
+	if sub.Auto {
+		return sub.Label + " (Auto · SRT)"
+	}
+	return sub.Label + " (SRT)"
 }
 
 // offerByKey returns a copy of a live offer in this chat, so callers can read
@@ -459,6 +522,9 @@ func offerKeyboard(o *offer, key string) *keyboard {
 		})
 	} else {
 		kb.Rows = append(kb.Rows, []button{{Text: "Clip a range", Data: "k:" + key}})
+	}
+	if len(o.subtitles) > 0 {
+		kb.Rows = append(kb.Rows, []button{{Text: "Captions (SRT)", Data: "s:" + key}})
 	}
 	return kb
 }
