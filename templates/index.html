@@ -30,7 +30,7 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="SaveIt" />
-    <link rel="stylesheet" href="/static/style.css?v=20" />
+    <link rel="stylesheet" href="/static/style.css?v=21" />
     <style>
         .input-inner {
             display: flex;
@@ -119,7 +119,7 @@
         </div>
         <div class="sample-row">
             <span>Ad-free · Auto-deletes in 10m ·</span>
-            <button type="button" class="sample-link" onclick="trySample('https://www.youtube.com/watch?v=aqz-KE-bpKQ')">Test 4K YouTube</button>
+            <button type="button" class="sample-link" onclick="trySample('https://www.youtube.com/watch?v=wbW_tl9NgUc')">Test 4K YouTube</button>
         </div>
     </header>
 
@@ -344,17 +344,44 @@
                     </div>
 
                     <div class="clip-row" id="clip-row" hidden>
-                        <label class="clip-toggle" for="clip-enabled">
-                            <input type="checkbox" id="clip-enabled" onchange="syncClipInputs(true)">
-                            <span>Clip to a time range</span>
-                        </label>
+                        <div class="clip-head">
+                            <label class="clip-toggle" for="clip-enabled">
+                                <input type="checkbox" id="clip-enabled" onchange="syncClipInputs(true)">
+                                <span>Clip to a time range</span>
+                            </label>
+                            <button type="button" class="clip-preview-btn" id="clip-preview-btn"
+                                onclick="toggleClipPreview()" aria-expanded="false" hidden>Preview video</button>
+                        </div>
                         <div class="clip-inputs" id="clip-inputs" hidden>
-                            <input type="text" id="clip-start" class="clip-input" placeholder="0:00" autocomplete="off"
-                                aria-label="Clip start time">
-                            <span class="clip-sep">to</span>
-                            <input type="text" id="clip-end" class="clip-input" placeholder="0:30" autocomplete="off"
-                                aria-label="Clip end time">
+                            <div class="clip-timeline" id="clip-timeline" hidden>
+                                <div class="clip-track">
+                                    <div class="clip-track-fill" id="clip-track-fill"></div>
+                                    <input type="range" id="clip-range-start" class="clip-range" min="0" max="100"
+                                        value="0" aria-label="Clip start slider" oninput="onClipSlider('start')">
+                                    <input type="range" id="clip-range-end" class="clip-range" min="0" max="100"
+                                        value="30" aria-label="Clip end slider" oninput="onClipSlider('end')">
+                                </div>
+                                <div class="clip-scale">
+                                    <span>0:00</span>
+                                    <span class="clip-dur-badge" id="clip-dur-badge"></span>
+                                    <span id="clip-max-label"></span>
+                                </div>
+                            </div>
+                            <div class="clip-fields">
+                                <input type="text" id="clip-start" class="clip-input" placeholder="0:00"
+                                    autocomplete="off" aria-label="Clip start time">
+                                <span class="clip-sep">to</span>
+                                <input type="text" id="clip-end" class="clip-input" placeholder="0:30"
+                                    autocomplete="off" aria-label="Clip end time">
+                            </div>
                             <span class="clip-hint" id="clip-hint" role="alert"></span>
+                            <div class="clip-preview" id="clip-preview" hidden>
+                                <div class="clip-player-wrap"><div id="clip-yt-player"></div></div>
+                                <div class="clip-preview-actions">
+                                    <button type="button" class="clip-mark-btn" onclick="markClipFromPlayer('start')">Set Start</button>
+                                    <button type="button" class="clip-mark-btn" onclick="markClipFromPlayer('end')">Set End</button>
+                                </div>
+                            </div>
                         </div>
                     </div>
 
@@ -552,13 +579,7 @@
             document.getElementById('video-author').textContent = byline;
 
             // A new link starts with no clip selected.
-            const clipEnabled = document.getElementById('clip-enabled');
-            if (clipEnabled) clipEnabled.checked = false;
-            ['clip-start', 'clip-end'].forEach(id => {
-                const el = document.getElementById(id);
-                if (el) el.value = '';
-            });
-            setClipHint('', false);
+            resetClipUI(info.duration || 0, info.url || originalURL);
 
             try {
                 const host = new URL(info.url || originalURL).hostname.replace('www.', '');
@@ -659,6 +680,69 @@
             return h > 0 ? h + ':' + mm + ':' + ss : m + ':' + ss;
         }
 
+        let clipPreviewOpen = false;
+        let ytPlayer = null;
+        let ytApiLoading = false;
+
+        function extractYouTubeID(rawURL) {
+            try {
+                const u = new URL(rawURL);
+                const host = u.hostname.replace(/^www\./, '');
+                if (host === 'youtu.be') return u.pathname.slice(1).split('/')[0] || null;
+                if (host === 'youtube.com' || host === 'm.youtube.com' || host === 'music.youtube.com') {
+                    if (u.searchParams.get('v')) return u.searchParams.get('v');
+                    const m = u.pathname.match(/^\/(?:shorts|live|embed)\/([A-Za-z0-9_-]{6,})/);
+                    if (m) return m[1];
+                }
+            } catch (_) { }
+            return null;
+        }
+
+        function destroyClipPlayer() {
+            clipPreviewOpen = false;
+            const preview = document.getElementById('clip-preview');
+            const btn = document.getElementById('clip-preview-btn');
+            if (preview) preview.hidden = true;
+            if (btn) btn.setAttribute('aria-expanded', 'false');
+            if (ytPlayer && typeof ytPlayer.destroy === 'function') {
+                try { ytPlayer.destroy(); } catch (_) { }
+            }
+            ytPlayer = null;
+            const wrap = document.querySelector('.clip-player-wrap');
+            if (wrap) wrap.innerHTML = '<div id="clip-yt-player"></div>';
+        }
+
+        function resetClipUI(duration, videoURL) {
+            destroyClipPlayer();
+            const clipEnabled = document.getElementById('clip-enabled');
+            if (clipEnabled) clipEnabled.checked = false;
+            ['clip-start', 'clip-end'].forEach(id => {
+                const el = document.getElementById(id);
+                if (el) {
+                    el.value = '';
+                    el.classList.remove('invalid');
+                }
+            });
+            const timeline = document.getElementById('clip-timeline');
+            const rStart = document.getElementById('clip-range-start');
+            const rEnd = document.getElementById('clip-range-end');
+            const maxLabel = document.getElementById('clip-max-label');
+            if (timeline && rStart && rEnd && duration > 1) {
+                timeline.hidden = false;
+                rStart.max = String(duration);
+                rEnd.max = String(duration);
+                rStart.value = '0';
+                rEnd.value = String(Math.min(30, duration));
+                if (maxLabel) maxLabel.textContent = formatClock(duration);
+                syncClipTimeline(0, Math.min(30, duration), duration);
+            } else if (timeline) {
+                timeline.hidden = true;
+            }
+            const btn = document.getElementById('clip-preview-btn');
+            if (btn) btn.hidden = !extractYouTubeID(videoURL);
+            setClipHint('', false);
+        }
+
         function setClipHint(msg, isError) {
             const hint = document.getElementById('clip-hint');
             if (!hint) return;
@@ -666,14 +750,164 @@
             hint.classList.toggle('error', Boolean(isError && msg));
         }
 
+        function syncClipTimeline(start, end, duration) {
+            if (!(duration > 0)) return;
+            const rStart = document.getElementById('clip-range-start');
+            const rEnd = document.getElementById('clip-range-end');
+            const fill = document.getElementById('clip-track-fill');
+            const badge = document.getElementById('clip-dur-badge');
+            const s = Math.max(0, Math.min(start, duration - 1));
+            const e = Math.max(s + 1, Math.min(end, duration));
+            if (rStart) rStart.value = String(s);
+            if (rEnd) rEnd.value = String(e);
+            if (fill) {
+                const leftPct = (s / duration) * 100;
+                const rightPct = (e / duration) * 100;
+                fill.style.left = leftPct + '%';
+                fill.style.width = Math.max(0, rightPct - leftPct) + '%';
+            }
+            if (badge) badge.textContent = 'Clip: ' + formatClock(e - s);
+        }
+
+        function defaultClipHint() {
+            const duration = (currentInfo && currentInfo.duration) || 0;
+            return duration > 0
+                ? 'Use mm:ss or h:mm:ss (video is ' + formatClock(duration) + ').'
+                : 'Use seconds or mm:ss (e.g. 0:30).';
+        }
+
+        function onClipSlider(which) {
+            const duration = (currentInfo && currentInfo.duration) || 0;
+            if (!(duration > 1)) return;
+            const rStart = document.getElementById('clip-range-start');
+            const rEnd = document.getElementById('clip-range-end');
+            let s = parseInt(rStart.value, 10) || 0;
+            let e = parseInt(rEnd.value, 10) || duration;
+            if (which === 'start' && s >= e) {
+                s = Math.max(0, e - 1);
+                rStart.value = String(s);
+            } else if (which === 'end' && e <= s) {
+                e = Math.min(duration, s + 1);
+                rEnd.value = String(e);
+            }
+            const sEl = document.getElementById('clip-start');
+            const eEl = document.getElementById('clip-end');
+            if (sEl) { sEl.value = formatClock(s); sEl.classList.remove('invalid'); }
+            if (eEl) { eEl.value = formatClock(e); eEl.classList.remove('invalid'); }
+            syncClipTimeline(s, e, duration);
+            setClipHint(defaultClipHint(), false);
+            if (!activeJob) resetDownloadUI();
+        }
+
+        function validateClipLive() {
+            const sEl = document.getElementById('clip-start');
+            const eEl = document.getElementById('clip-end');
+            if (!sEl || !eEl) return;
+            const startRaw = sEl.value.trim();
+            const endRaw = eEl.value.trim();
+            const start = startRaw === '' ? 0 : parseTimeInput(startRaw);
+            const end = endRaw === '' ? null : parseTimeInput(endRaw);
+            const badStart = startRaw !== '' && start === null;
+            const badEnd = endRaw !== '' && end === null;
+            sEl.classList.toggle('invalid', badStart);
+            eEl.classList.toggle('invalid', badEnd);
+            if (badStart || badEnd) {
+                setClipHint('Use numbers like 0:30 or 1:02:05.', true);
+                return;
+            }
+            const duration = (currentInfo && currentInfo.duration) || 0;
+            if (start !== null && end !== null) {
+                if (end <= start) {
+                    eEl.classList.add('invalid');
+                    setClipHint('The end time must be after the start time.', true);
+                    return;
+                }
+                if (duration > 0 && end > duration) {
+                    eEl.classList.add('invalid');
+                    setClipHint('The video ends at ' + formatClock(duration) + '.', true);
+                    return;
+                }
+                if (duration > 1) syncClipTimeline(start, end, duration);
+            }
+            setClipHint(defaultClipHint(), false);
+        }
+
         function syncClipInputs(fromToggle) {
             const enabled = document.getElementById('clip-enabled');
             const inputs = document.getElementById('clip-inputs');
+            const previewBtn = document.getElementById('clip-preview-btn');
+            const row = document.getElementById('clip-row');
             if (!enabled || !inputs) return;
+            const active = enabled.checked && (!row || !row.hidden);
             inputs.hidden = !enabled.checked;
-            if (!enabled.checked) setClipHint('', false);
-            else if (fromToggle) document.getElementById('clip-end').focus();
+            if (previewBtn) {
+                const ytID = currentInfo && extractYouTubeID(currentInfo.url || '');
+                previewBtn.hidden = !(active && ytID);
+            }
+            if (!enabled.checked) {
+                setClipHint('', false);
+                if (clipPreviewOpen) toggleClipPreview(false);
+            } else {
+                const duration = (currentInfo && currentInfo.duration) || 0;
+                const sEl = document.getElementById('clip-start');
+                const eEl = document.getElementById('clip-end');
+                if (fromToggle && duration > 0 && eEl && !eEl.value.trim()) {
+                    const defEnd = Math.min(30, duration);
+                    if (sEl && !sEl.value.trim()) sEl.value = '0:00';
+                    eEl.value = formatClock(defEnd);
+                    syncClipTimeline(0, defEnd, duration);
+                }
+                setClipHint(defaultClipHint(), false);
+                if (fromToggle && eEl) eEl.focus();
+            }
             if (fromToggle && !activeJob) resetDownloadUI();
+        }
+
+        function toggleClipPreview(force) {
+            const preview = document.getElementById('clip-preview');
+            const btn = document.getElementById('clip-preview-btn');
+            if (!preview || !btn) return;
+            clipPreviewOpen = typeof force === 'boolean' ? force : !clipPreviewOpen;
+            preview.hidden = !clipPreviewOpen;
+            btn.setAttribute('aria-expanded', String(clipPreviewOpen));
+            if (!clipPreviewOpen) {
+                if (ytPlayer && typeof ytPlayer.pauseVideo === 'function') {
+                    try { ytPlayer.pauseVideo(); } catch (_) { }
+                }
+                return;
+            }
+            const ytID = currentInfo && extractYouTubeID(currentInfo.url || '');
+            if (!ytID || ytPlayer) return;
+            const createPlayer = () => {
+                ytPlayer = new YT.Player('clip-yt-player', {
+                    videoId: ytID,
+                    playerVars: { rel: 0, modestbranding: 1, playsinline: 1 },
+                });
+            };
+            if (window.YT && window.YT.Player) {
+                createPlayer();
+            } else if (!ytApiLoading) {
+                ytApiLoading = true;
+                const prevReady = window.onYouTubeIframeAPIReady;
+                window.onYouTubeIframeAPIReady = () => {
+                    if (typeof prevReady === 'function') prevReady();
+                    if (clipPreviewOpen) createPlayer();
+                };
+                const s = document.createElement('script');
+                s.src = 'https://www.youtube.com/iframe_api';
+                document.head.appendChild(s);
+            }
+        }
+
+        function markClipFromPlayer(which) {
+            if (!ytPlayer || typeof ytPlayer.getCurrentTime !== 'function') return;
+            const sec = Math.max(0, Math.floor(ytPlayer.getCurrentTime()));
+            const el = document.getElementById(which === 'start' ? 'clip-start' : 'clip-end');
+            if (el) {
+                el.value = formatClock(sec);
+                validateClipLive();
+                if (!activeJob) resetDownloadUI();
+            }
         }
 
         // The clip row only makes sense for video and audio formats. Its state
@@ -1106,7 +1340,7 @@
         ['clip-start', 'clip-end'].forEach(id => {
             const el = document.getElementById(id);
             if (el) el.addEventListener('input', () => {
-                setClipHint('', false);
+                validateClipLive();
                 if (!activeJob) resetDownloadUI();
             });
         });
