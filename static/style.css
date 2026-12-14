@@ -252,8 +252,8 @@ body {
   will-change: transform;
 }
 
-/* Each set carries its own gap and trailing space, so the two identical sets
-   are the same width and translating by exactly one set (-50%) loops seamlessly. */
+/* Each set carries its own gap and trailing space. Five identical sets keep
+   the strip filled on wide windows; moving by one set (-20%) loops seamlessly. */
 .marquee-set {
   display: flex;
   flex-shrink: 0;
@@ -283,7 +283,7 @@ body {
   }
 
   100% {
-    transform: translateX(-50%);
+    transform: translateX(-20%);
   }
 }
 
