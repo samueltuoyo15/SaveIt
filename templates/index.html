@@ -30,7 +30,7 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="SaveIt" />
-    <link rel="stylesheet" href="/static/style.css?v=23" />
+    <link rel="stylesheet" href="/static/style.css?v=24" />
     <style>
         .input-inner {
             display: flex;
@@ -120,6 +120,13 @@
         <div class="sample-row">
             <span>Ad-free · Auto-deletes in 10m ·</span>
             <button type="button" class="sample-link" onclick="trySample('https://www.youtube.com/watch?v=krDWc30PAGg')">Try sample video</button>
+        </div>
+        <div class="recent-wrap" id="recent-wrap" hidden>
+            <div class="recent-head">
+                <span class="recent-label">Recent</span>
+                <button type="button" class="recent-clear" onclick="clearRecentLinks()">Clear</button>
+            </div>
+            <div class="recent-list" id="recent-list"></div>
         </div>
     </header>
 
@@ -448,6 +455,77 @@
 
 
     <script>
+        const RECENT_KEY = 'saveit.recent.v1';
+        const RECENT_MAX = 8;
+
+        function loadRecentLinks() {
+            try {
+                const raw = localStorage.getItem(RECENT_KEY);
+                const list = raw ? JSON.parse(raw) : [];
+                return Array.isArray(list) ? list.filter(x => x && typeof x.url === 'string') : [];
+            } catch (_) {
+                return [];
+            }
+        }
+
+        function writeRecentLinks(list) {
+            try {
+                if (list.length === 0) localStorage.removeItem(RECENT_KEY);
+                else localStorage.setItem(RECENT_KEY, JSON.stringify(list));
+            } catch (_) { }
+        }
+
+        function saveRecentLink(url, title) {
+            if (!url) return;
+            const list = loadRecentLinks().filter(x => x.url !== url);
+            list.unshift({ url, title: (title || url).trim() });
+            writeRecentLinks(list.slice(0, RECENT_MAX));
+            renderRecentLinks();
+        }
+
+        function removeRecentLink(url) {
+            writeRecentLinks(loadRecentLinks().filter(x => x.url !== url));
+            renderRecentLinks();
+        }
+
+        function clearRecentLinks() {
+            writeRecentLinks([]);
+            renderRecentLinks();
+        }
+
+        function renderRecentLinks() {
+            const wrap = document.getElementById('recent-wrap');
+            const listEl = document.getElementById('recent-list');
+            if (!wrap || !listEl) return;
+            const list = loadRecentLinks();
+            wrap.hidden = list.length === 0;
+            listEl.innerHTML = '';
+            list.forEach(item => {
+                const chip = document.createElement('div');
+                chip.className = 'recent-chip';
+
+                const openBtn = document.createElement('button');
+                openBtn.type = 'button';
+                openBtn.className = 'recent-open';
+                openBtn.textContent = item.title || item.url;
+                openBtn.title = item.title ? item.title + '\n' + item.url : item.url;
+                openBtn.addEventListener('click', () => trySample(item.url));
+
+                const delBtn = document.createElement('button');
+                delBtn.type = 'button';
+                delBtn.className = 'recent-del';
+                delBtn.setAttribute('aria-label', 'Remove from recent');
+                delBtn.textContent = '×';
+                delBtn.addEventListener('click', () => removeRecentLink(item.url));
+
+                chip.appendChild(openBtn);
+                chip.appendChild(delBtn);
+                listEl.appendChild(chip);
+            });
+        }
+
+        renderRecentLinks();
+
         let currentInfo = null;
         let selectedFormatID = null;
 
@@ -504,6 +582,7 @@
 
                 const info = await res.json();
                 currentInfo = info;
+                saveRecentLink(info.url || url, info.title || url);
                 renderResult(info, url);
                 show('state-result');
                 document.getElementById('state-result').scrollIntoView({ behavior: 'smooth', block: 'start' });
