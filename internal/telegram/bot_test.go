@@ -274,15 +274,21 @@ func TestGroupsGetPointedToAPrivateChat(t *testing.T) {
 // fakeDownloads plays back a scripted list of job states, one per Poll.
 type fakeDownloads struct {
 	mu        sync.Mutex
-	started   []string // "url format title"
+	started   []string // "url format title" plus " clip=start-end" when clipped
+	clips     []jobs.Clip
 	cancelled []string
 	script    []Download
 }
 
-func (d *fakeDownloads) Start(url, format, title string) string {
+func (d *fakeDownloads) Start(url, format, title string, clip jobs.Clip) string {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	d.started = append(d.started, url+" "+format+" "+title)
+	entry := url + " " + format + " " + title
+	if clip.Enabled() {
+		entry += fmt.Sprintf(" clip=%d-%d", clip.Start, clip.End)
+	}
+	d.started = append(d.started, entry)
+	d.clips = append(d.clips, clip)
 	return "0123456789abcdef01234567"
 }
 
@@ -547,3 +553,215 @@ func TestRejectedUploadFallsBackToDownloadLink(t *testing.T) {
 type writerFunc func([]byte) (int, error)
 
 func (f writerFunc) Write(p []byte) (int, error) { return f(p) }
+
+func TestParseClipRange(t *testing.T) {
+	cases := []struct {
+		in   string
+		want jobs.Clip
+		ok   bool
+	}{
+		{"0:10-1:15", jobs.Clip{Start: 10, End: 75}, true},
+		{"90-120", jobs.Clip{Start: 90, End: 120}, true},
+		{"1:02:05-1:03:00", jobs.Clip{Start: 3725, End: 3780}, true},
+		{"0:10 - 1:15", jobs.Clip{Start: 10, End: 75}, true},
+		{"0-0", jobs.Clip{}, false},
+		{"1:15-0:10", jobs.Clip{}, false},
+		{"soon", jobs.Clip{}, false},
+		{"10:99-11:00", jobs.Clip{}, false},
+		{"0:10", jobs.Clip{}, false},
+		{"-5-10", jobs.Clip{}, false},
+		{"0:00-25:00:00", jobs.Clip{}, false},
+	}
+	for _, tc := range cases {
+		got, err := parseClipRange(tc.in)
+		if (err == nil) != tc.ok || got != tc.want {
+			t.Errorf("parseClipRange(%q) = (%+v, %v), want (%+v, ok=%v)", tc.in, got, err, tc.want, tc.ok)
+		}
+	}
+}
+
+func TestClipTextHelpers(t *testing.T) {
+	for sec, want := range map[int]string{0: "0:00", 30: "0:30", 75: "1:15", 3725: "1:02:05"} {
+		if got := clockText(sec); got != want {
+			t.Errorf("clockText(%d) = %q, want %q", sec, got, want)
+		}
+	}
+	if got := clipSuffix(jobs.Clip{}); got != "" {
+		t.Errorf("empty clip suffix = %q", got)
+	}
+	if got := clipSuffix(jobs.Clip{Start: 10, End: 75}); got != " (clip 0:10-1:15)" {
+		t.Errorf("clip suffix = %q", got)
+	}
+	o := &offer{title: "T"}
+	if got := offerText(o); got != "T" {
+		t.Errorf("plain offer text = %q", got)
+	}
+	o.clip = jobs.Clip{Start: 10, End: 75}
+	if got := offerText(o); got != "T\nClip 0:10-1:15" {
+		t.Errorf("clipped offer text = %q", got)
+	}
+}
+
+// lastEdit returns the most recent editMessageText call.
+func (f *fakeAPI) lastEdit() call {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for i := len(f.calls) - 1; i >= 0; i-- {
+		if f.calls[i].method == "editMessageText" {
+			return f.calls[i]
+		}
+	}
+	return call{}
+}
+
+func TestClipRangeGoesIntoTheDownload(t *testing.T) {
+	api := newFakeAPI(t)
+	dl := &fakeDownloads{script: []Download{running(50), finished(t, "Big Buck Bunny (clip 10s-1m15s).mp4", []byte("mp4"))}}
+	startBot(t, api, Config{Downloads: dl, PollEvery: 10 * time.Millisecond})
+
+	api.push(privateText(42, "https://youtu.be/aqz-KE-bpKQ"))
+	picker := api.said("Big Buck Bunny")
+	api.push(tap(42, buttonFor(t, picker, "Clip a range")))
+	api.said(clipAskText)
+
+	api.push(privateText(42, "0:10-1:15"))
+	clipped := api.said("Clip 0:10-1:15")
+	if !strings.Contains(clipped.params["reply_markup"], "Full video") {
+		t.Fatalf("clipped picker lacks remove control: %s", clipped.params["reply_markup"])
+	}
+	api.push(tap(42, buttonFor(t, clipped, "1080p")))
+
+	api.said("Starting 1080p MP4 48 MB (clip 0:10-1:15)...")
+	sent := api.waitFor("sendVideo", func(c call) bool { return c.method == "sendVideo" })
+	if sent.params["caption"] != "Big Buck Bunny (clip 0:10-1:15)" {
+		t.Errorf("caption = %q", sent.params["caption"])
+	}
+	if len(dl.clips) != 1 || dl.clips[0] != (jobs.Clip{Start: 10, End: 75}) {
+		t.Fatalf("clip = %+v", dl.clips)
+	}
+	if want := "https://youtu.be/aqz-KE-bpKQ 137+140 Big Buck Bunny clip=10-75"; len(dl.started) != 1 || dl.started[0] != want {
+		t.Fatalf("started %q, want %q", dl.started, want)
+	}
+}
+
+func TestClipPromptKeepsAskingUntilTheRangeIsValid(t *testing.T) {
+	api := newFakeAPI(t)
+	dl := &fakeDownloads{script: []Download{finished(t, "Big Buck Bunny.mp4", []byte("mp4"))}}
+	startBot(t, api, Config{Downloads: dl, PollEvery: 10 * time.Millisecond})
+
+	api.push(privateText(42, "https://youtu.be/aqz-KE-bpKQ"))
+	api.push(tap(42, buttonFor(t, api.said("Big Buck Bunny"), "Clip a range")))
+	api.said(clipAskText)
+
+	api.push(privateText(42, "soon"))
+	api.said(errClipRange.Error())
+	api.push(privateText(42, "1:15-0:10"))
+	api.said("Clip end must be after the start.")
+
+	// Still waiting, so a valid range lands on the offer and shows the picker.
+	api.push(privateText(42, "90-120"))
+	clipped := api.said("Clip 1:30-2:00")
+	api.push(tap(42, buttonFor(t, clipped, "1080p")))
+	api.waitFor("sendVideo", func(c call) bool { return c.method == "sendVideo" })
+	if len(dl.clips) != 1 || dl.clips[0] != (jobs.Clip{Start: 90, End: 120}) {
+		t.Fatalf("clip = %+v", dl.clips)
+	}
+}
+
+func TestFullVideoButtonClearsTheClip(t *testing.T) {
+	api := newFakeAPI(t)
+	dl := &fakeDownloads{script: []Download{finished(t, "Big Buck Bunny.mp4", []byte("mp4"))}}
+	startBot(t, api, Config{Downloads: dl, PollEvery: 10 * time.Millisecond})
+
+	api.push(privateText(42, "https://youtu.be/aqz-KE-bpKQ"))
+	api.push(tap(42, buttonFor(t, api.said("Big Buck Bunny"), "Clip a range")))
+	api.said(clipAskText)
+	api.push(privateText(42, "0:10-1:15"))
+	clipped := api.said("Clip 0:10-1:15")
+
+	before := api.count("editMessageText")
+	api.push(tap(42, buttonFor(t, clipped, "Full video")))
+	waitUntil(t, func() bool { return api.count("editMessageText") > before })
+	plain := api.lastEdit()
+	if plain.params["text"] != "Big Buck Bunny" {
+		t.Errorf("picker text = %q, want plain title", plain.params["text"])
+	}
+	if strings.Contains(plain.params["reply_markup"], "Full video") || !strings.Contains(plain.params["reply_markup"], "Clip a range") {
+		t.Errorf("keyboard after remove = %s", plain.params["reply_markup"])
+	}
+
+	api.push(tap(42, buttonFor(t, plain, "1080p")))
+	api.waitFor("sendVideo", func(c call) bool { return c.method == "sendVideo" })
+	if len(dl.clips) != 1 || dl.clips[0].Enabled() {
+		t.Fatalf("clip after Full video = %+v", dl.clips)
+	}
+}
+
+func TestNewLinkSupersedesClipPrompt(t *testing.T) {
+	api := newFakeAPI(t)
+	dl := &fakeDownloads{}
+	var mu sync.Mutex
+	var looked []string
+	startBot(t, api, Config{
+		Downloads: dl,
+		Lookup: func(u string) ([]byte, bool, error) {
+			mu.Lock()
+			looked = append(looked, u)
+			mu.Unlock()
+			return []byte(videoInfo), false, nil
+		},
+	})
+	api.push(privateText(42, "https://youtu.be/aqz-KE-bpKQ"))
+	api.push(tap(42, buttonFor(t, api.said("Big Buck Bunny"), "Clip a range")))
+	api.said(clipAskText)
+
+	api.push(privateText(42, "https://youtu.be/other"))
+	waitUntil(t, func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return len(looked) == 2
+	})
+	waitUntil(t, func() bool { return len(dl.started) == 0 })
+
+	// The prompt is gone, so a bare range is just an invalid link now.
+	api.push(privateText(42, "0:10-1:15"))
+	api.said("This is not a valid URL")
+}
+
+func TestExpiredClipPromptAsksForTheLinkAgain(t *testing.T) {
+	api := newFakeAPI(t)
+	startBot(t, api, Config{Downloads: &fakeDownloads{}, TTL: 60 * time.Millisecond})
+
+	api.push(privateText(42, "https://youtu.be/aqz-KE-bpKQ"))
+	api.push(tap(42, buttonFor(t, api.said("Big Buck Bunny"), "Clip a range")))
+	api.said(clipAskText)
+	time.Sleep(80 * time.Millisecond)
+
+	api.push(privateText(42, "0:10-1:15"))
+	api.said(clipExpired)
+}
+
+func TestExpiredClipButtonAsksForTheLinkAgain(t *testing.T) {
+	api := newFakeAPI(t)
+	startBot(t, api, Config{Downloads: &fakeDownloads{}, TTL: 50 * time.Millisecond})
+
+	api.push(privateText(42, "https://youtu.be/aqz-KE-bpKQ"))
+	data := buttonFor(t, api.said("Big Buck Bunny"), "Clip a range")
+	time.Sleep(60 * time.Millisecond)
+	api.push(tap(42, data))
+	api.said("This button has expired. Send the link again.")
+}
+
+func TestCancelClearsClipPrompt(t *testing.T) {
+	api := newFakeAPI(t)
+	startBot(t, api, Config{Downloads: &fakeDownloads{}})
+
+	api.push(privateText(42, "https://youtu.be/aqz-KE-bpKQ"))
+	api.push(tap(42, buttonFor(t, api.said("Big Buck Bunny"), "Clip a range")))
+	prompt := api.said(clipAskText)
+	api.push(tap(42, buttonFor(t, prompt, "Cancel")))
+	api.said("Cancelled.")
+
+	api.push(privateText(42, "0:10-1:15"))
+	api.said("This is not a valid URL")
+}
