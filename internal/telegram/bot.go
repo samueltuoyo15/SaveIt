@@ -287,7 +287,7 @@ func (b *Bot) onTap(ctx context.Context, q *callbackQuery) {
 		return
 	}
 
-	o, formatID, label, isSub, ok := b.offerFor(chatID, q.Data)
+	o, formatID, label, clip, ok := b.offerFor(chatID, q.Data)
 	if !ok {
 		answer("")
 		_ = b.api.edit(ctx, chatID, msgID, "This button has expired. Send the link again.", nil)
@@ -302,10 +302,6 @@ func (b *Bot) onTap(ctx context.Context, q *callbackQuery) {
 	answer("")
 	b.clearPending(chatID)
 
-	clip := o.clip
-	if isSub {
-		clip = jobs.Clip{}
-	}
 	_ = b.api.edit(ctx, chatID, msgID, "Starting "+label+clipSuffix(clip)+"...", cancelButton)
 	jobID := b.cfg.Downloads.Start(o.url, formatID, utils.SanitizeTitle(o.title), clip)
 
@@ -339,33 +335,74 @@ func (b *Bot) onTap(ctx context.Context, q *callbackQuery) {
 	}
 }
 
-// offerFor resolves "d:<key>:<index>" (media) or "sub:<key>:<index>" (captions)
-// to a live offer in this chat. Buttons from before a restart, after the TTL,
-// or from another chat resolve to nothing.
-func (b *Bot) offerFor(chatID int64, data string) (*offer, string, string, bool, bool) {
+// offerFor resolves "d:<key>:<index>" (media), "g:<key>" (GIF clip), or
+// "sub:<key>:<index>" (captions) to a live offer in this chat. Buttons from
+// before a restart, after the TTL, or from another chat resolve to nothing.
+func (b *Bot) offerFor(chatID int64, data string) (*offer, string, string, jobs.Clip, bool) {
+	if strings.HasPrefix(data, "g:") {
+		o, ok := b.offerByKey(chatID, strings.TrimPrefix(data, "g:"))
+		if !ok || !o.clip.Enabled() || o.clip.End-o.clip.Start > jobs.MaxGIFSeconds {
+			return nil, "", "", jobs.Clip{}, false
+		}
+		f, ok := gifFormatFor(o.formats)
+		if !ok {
+			return nil, "", "", jobs.Clip{}, false
+		}
+		clip := o.clip
+		clip.GIF = true
+		return o, f.FormatID, "GIF", clip, true
+	}
 	parts := strings.Split(data, ":")
 	if len(parts) != 3 {
-		return nil, "", "", false, false
+		return nil, "", "", jobs.Clip{}, false
 	}
 	i, err := strconv.Atoi(parts[2])
 	o, ok := b.offerByKey(chatID, parts[1])
 	if err != nil || !ok || i < 0 {
-		return nil, "", "", false, false
+		return nil, "", "", jobs.Clip{}, false
 	}
 	switch parts[0] {
 	case "d":
 		if i >= len(o.formats) {
-			return nil, "", "", false, false
+			return nil, "", "", jobs.Clip{}, false
 		}
-		return o, o.formats[i].FormatID, o.formats[i].Label, false, true
+		return o, o.formats[i].FormatID, o.formats[i].Label, o.clip, true
 	case "sub":
 		if i >= len(o.subtitles) {
-			return nil, "", "", false, false
+			return nil, "", "", jobs.Clip{}, false
 		}
-		return o, o.subtitles[i].FormatID, subtitleLabel(o.subtitles[i]), true, true
+		return o, o.subtitles[i].FormatID, subtitleLabel(o.subtitles[i]), jobs.Clip{}, true
 	default:
-		return nil, "", "", false, false
+		return nil, "", "", jobs.Clip{}, false
 	}
+}
+
+// gifFormatFor picks the smallest video format at least 480p (since GIFs are
+// scaled to 480px wide), falling back to the first video format.
+func gifFormatFor(list []formats.Format) (formats.Format, bool) {
+	var best formats.Format
+	var first formats.Format
+	foundFirst := false
+	for _, f := range list {
+		if f.HasPhoto || strings.HasPrefix(f.FormatID, "photo-") {
+			continue
+		}
+		ext := strings.ToLower(f.Ext)
+		if (f.HasAudio && !f.HasVideo) || (!f.HasVideo && (ext == "m4a" || ext == "mp3" || ext == "opus")) {
+			continue
+		}
+		if !foundFirst {
+			first = f
+			foundFirst = true
+		}
+		if f.Height >= 480 && (best.FormatID == "" || f.Height < best.Height) {
+			best = f
+		}
+	}
+	if best.FormatID != "" {
+		return best, true
+	}
+	return first, foundFirst
 }
 
 func subtitlesKeyboard(key string, o *offer) *keyboard {
@@ -516,6 +553,11 @@ func offerKeyboard(o *offer, key string) *keyboard {
 		kb.Rows = append(kb.Rows, []button{{Text: f.Label, Data: fmt.Sprintf("d:%s:%d", key, i)}})
 	}
 	if o.clip.Enabled() {
+		if o.clip.End-o.clip.Start <= jobs.MaxGIFSeconds {
+			if _, ok := gifFormatFor(o.formats); ok {
+				kb.Rows = append(kb.Rows, []button{{Text: "Save as GIF", Data: "g:" + key}})
+			}
+		}
 		kb.Rows = append(kb.Rows, []button{
 			{Text: "Change clip", Data: "k:" + key},
 			{Text: "Full video", Data: "n:" + key},
@@ -642,6 +684,8 @@ func progressText(s jobs.Snapshot) string {
 	switch {
 	case s.Status == jobs.StatusQueued:
 		return "Waiting for a free download slot..."
+	case s.Phase == "converting":
+		return "Converting clip to GIF..."
 	case s.Phase == "merging": // also yt-dlp's fixups on audio-only files
 		return "Finishing up..."
 	}

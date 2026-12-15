@@ -830,3 +830,56 @@ func TestCancelClearsClipPrompt(t *testing.T) {
 	api.push(privateText(42, "0:10-1:15"))
 	api.said("This is not a valid URL")
 }
+
+const multiHeightVideoInfo = `{"title":"Big Buck Bunny","author":"Blender","formats":[
+	{"format_id":"401+140","label":"4K MP4","ext":"mp4","height":2160,"has_video":true,"has_audio":true},
+	{"format_id":"135+140","label":"480p MP4","ext":"mp4","height":480,"has_video":true,"has_audio":true},
+	{"format_id":"140","label":"Audio only (M4A)","ext":"m4a","has_audio":true}]}`
+
+func TestShortClipShowsSaveAsGIFAndUploadsAnimation(t *testing.T) {
+	api := newFakeAPI(t)
+	converting := Download{Snapshot: jobs.Snapshot{Status: jobs.StatusRunning, Phase: "converting", Progress: 100}}
+	gifBytes := []byte("GIF89a-test")
+	dl := &fakeDownloads{script: []Download{converting, finished(t, "Big Buck Bunny (clip 5s-15s).gif", gifBytes)}}
+	startBot(t, api, Config{
+		Lookup:    func(string) ([]byte, bool, error) { return []byte(multiHeightVideoInfo), false, nil },
+		Downloads: dl,
+		PollEvery: 10 * time.Millisecond,
+	})
+
+	api.push(privateText(42, "https://youtu.be/aqz-KE-bpKQ"))
+	api.push(tap(42, buttonFor(t, api.said("Big Buck Bunny"), "Clip a range")))
+	api.said(clipAskText)
+
+	api.push(privateText(42, "0:05-0:15"))
+	clipped := api.said("Clip 0:05-0:15")
+	api.push(tap(42, buttonFor(t, clipped, "Save as GIF")))
+
+	api.said("Starting GIF (clip 0:05-0:15)...")
+	api.said("Converting clip to GIF...")
+	sent := api.waitFor("sendAnimation", func(c call) bool { return c.method == "sendAnimation" })
+	if string(sent.file) != string(gifBytes) || sent.params["animation"] != "Big Buck Bunny (clip 5s-15s).gif" {
+		t.Fatalf("sendAnimation got name=%q file=%q", sent.params["animation"], sent.file)
+	}
+	if len(dl.clips) != 1 || dl.clips[0] != (jobs.Clip{Start: 5, End: 15, GIF: true}) {
+		t.Fatalf("clips = %+v", dl.clips)
+	}
+	if want := "https://youtu.be/aqz-KE-bpKQ 135+140 Big Buck Bunny clip=5-15"; len(dl.started) != 1 || dl.started[0] != want {
+		t.Fatalf("started = %q, want compact 480p format %q", dl.started, want)
+	}
+}
+
+func TestLongClipHidesSaveAsGIFButton(t *testing.T) {
+	api := newFakeAPI(t)
+	startBot(t, api, Config{Downloads: &fakeDownloads{}})
+
+	api.push(privateText(42, "https://youtu.be/aqz-KE-bpKQ"))
+	api.push(tap(42, buttonFor(t, api.said("Big Buck Bunny"), "Clip a range")))
+	api.said(clipAskText)
+
+	api.push(privateText(42, "0:10-0:30"))
+	clipped := api.said("Clip 0:10-0:30")
+	if strings.Contains(clipped.params["reply_markup"], "Save as GIF") {
+		t.Fatalf("clips over %ds should not show Save as GIF: %s", jobs.MaxGIFSeconds, clipped.params["reply_markup"])
+	}
+}

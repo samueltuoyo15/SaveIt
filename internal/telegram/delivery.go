@@ -10,12 +10,13 @@ import (
 type delivery string
 
 const (
-	sendVideo    delivery = "sendVideo"
-	sendAudio    delivery = "sendAudio"
-	sendPhoto    delivery = "sendPhoto"
-	sendDocument delivery = "sendDocument"
-	sendLink     delivery = "link"    // too big to upload: link to /download/file
-	tooBig       delivery = "too-big" // too big, and no public URL to link to
+	sendVideo     delivery = "sendVideo"
+	sendAnimation delivery = "sendAnimation"
+	sendAudio     delivery = "sendAudio"
+	sendPhoto     delivery = "sendPhoto"
+	sendDocument  delivery = "sendDocument"
+	sendLink      delivery = "link"    // too big to upload: link to /download/file
+	tooBig        delivery = "too-big" // too big, and no public URL to link to
 )
 
 // The cloud Bot API caps uploads at 50 MB, and sendPhoto at 10 MB. Decimal
@@ -35,6 +36,8 @@ func deliveryFor(name string, size int64, baseURL string) delivery {
 	switch strings.ToLower(filepath.Ext(name)) {
 	case ".mp4": // the only container Telegram plays inline
 		return sendVideo
+	case ".gif":
+		return sendAnimation
 	case ".m4a", ".mp3":
 		return sendAudio
 	case ".jpg", ".jpeg", ".png", ".webp":

@@ -12,6 +12,8 @@ func TestDeliveryFollowsTelegramUploadLimits(t *testing.T) {
 	}{
 		{"clip.mp4", 50_000_000, base, sendVideo},
 		{"CLIP.MP4", 1_000, base, sendVideo},
+		{"clip.gif", 4_000_000, base, sendAnimation},
+		{"clip.gif", 50_000_001, base, sendLink},
 		{"clip.mp4", 50_000_001, base, sendLink},
 		{"clip.mp4", 50_000_001, "", tooBig},
 		{"song.m4a", 4_000_000, base, sendAudio},

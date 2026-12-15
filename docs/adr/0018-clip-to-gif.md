@@ -38,6 +38,10 @@ CPU, RAM, and disk space.
 - UI: show a "Save as GIF (max 15s)" checkbox inside the clip controls on the
   Video tab only, with live 15 second validation and `"Converting your clip to
   a GIF."` progress copy.
+- Telegram bot: once a chat sets a clip range up to 15 seconds on a video
+  offer, show a one-tap "Save as GIF" button (`g:<key>`) that selects the
+  smallest video format at least 480p, sets `Clip.GIF = true`, and uploads the
+  resulting `.gif` via `sendAnimation` so it loops inline in the chat.
 
 ## Consequences
 
