@@ -118,19 +118,26 @@ func FetchInfo(ctx context.Context, videoURL string) ([]byte, error) {
 
 // DownloadOpts describes one media download job. Section, when set, is a
 // yt-dlp --download-sections value such as "*30-75" that cuts the output to a
-// time range while downloading.
+// time range while downloading. AudioFormat, when set ("mp3" or "m4a"), makes
+// yt-dlp fetch the best audio stream and convert it with ffmpeg instead of
+// using FormatID as a selector.
 type DownloadOpts struct {
 	URL         string
 	FormatID    string
 	OutTemplate string
 	Section     string
+	AudioFormat string
 	UseProxy    bool
 }
 
 // DownloadArgs builds the yt-dlp arguments for a background download job.
 func DownloadArgs(o DownloadOpts) []string {
+	selector := o.FormatID
+	if o.AudioFormat != "" {
+		selector = "bestaudio/best"
+	}
 	args := []string{
-		"-f", o.FormatID,
+		"-f", selector,
 		"--concurrent-fragments", concurrentFragments(),
 		"--no-mtime",
 		"--retries", "5",
@@ -145,7 +152,16 @@ func DownloadArgs(o DownloadOpts) []string {
 	if o.Section != "" {
 		args = append(args, "--download-sections", o.Section)
 	}
-	if strings.Contains(o.FormatID, "+") {
+	if o.AudioFormat != "" {
+		args = append(args, "--extract-audio", "--audio-format", o.AudioFormat, "--audio-quality", "0")
+		// Stream-copied cuts on WebM/Opus land on cluster boundaries and can
+		// include several extra seconds. The output is re-encoded anyway, so
+		// let yt-dlp make the cut exact when a converted job is also clipped.
+		if o.Section != "" {
+			args = append(args, "--force-keyframes-at-cuts")
+		}
+	}
+	if o.AudioFormat == "" && strings.Contains(o.FormatID, "+") {
 		args = append(args, "--merge-output-format", "mp4")
 	}
 	args = append(args, commonArgs()...)

@@ -236,6 +236,13 @@ const (
 	subtitlePrefix     = "subs-"
 	autoSubtitlePrefix = "subs-auto-"
 
+	// AudioMP3Format and AudioM4AFormat are synthetic format ids, not yt-dlp
+	// format ids. A job with one of these fetches the best audio stream and
+	// converts it with ffmpeg, which gives phones a file they can play when
+	// the site only streams Opus in WebM.
+	AudioMP3Format = "audio-mp3"
+	AudioM4AFormat = "audio-m4a"
+
 	// YouTube exposes human captions in a handful of languages but automatic
 	// ones in 150+. Listing every auto track would bury the real options, so
 	// auto captions are only a fallback and only for common languages.
@@ -277,6 +284,18 @@ func ParseSubtitleFormat(formatID string) (lang string, auto bool, ok bool) {
 		return "", false, false
 	}
 	return lang, auto, true
+}
+
+// ParseAudioConvertFormat reports the yt-dlp --audio-format target ("mp3" or
+// "m4a") for a converted audio format id. ok is false for every other format.
+func ParseAudioConvertFormat(formatID string) (audioFormat string, ok bool) {
+	switch formatID {
+	case AudioMP3Format:
+		return "mp3", true
+	case AudioM4AFormat:
+		return "m4a", true
+	}
+	return "", false
 }
 
 // captionLabel prefers the site's own track name ("English (US)") and falls
@@ -495,6 +514,22 @@ func ParseInfo(data []byte) (*VideoInfo, error) {
 			Height: f.Height, Filesize: sz, FilesizeApprox: approx,
 			HasVideo: true, HasAudio: len(bestAudio) > 0,
 		})
+	}
+
+	// Conversions come first so the Audio tab opens on a format every phone
+	// can play. A target the site already streams natively is skipped, so an
+	// AAC source does not also show a converted M4A row next to the original.
+	if len(bestAudio) > 0 {
+		if _, native := bestAudio["mp3"]; !native {
+			formats = append(formats, Format{
+				FormatID: AudioMP3Format, Label: "MP3 (converted)", Ext: "mp3", HasAudio: true,
+			})
+		}
+		if _, native := bestAudio["mp4"]; !native {
+			formats = append(formats, Format{
+				FormatID: AudioM4AFormat, Label: "M4A (converted)", Ext: "m4a", HasAudio: true,
+			})
+		}
 	}
 
 	added := 0

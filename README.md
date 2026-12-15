@@ -51,7 +51,7 @@ Using SaveIt is straightforward:
 
 1.  **Paste your link**: Just copy a video, audio, or photo link from any of the supported platforms (YouTube, TikTok, Instagram, Twitter / X, Facebook, LinkedIn, Twitch, etc.) and paste it into the input field on the homepage.
 2.  **Get Formats**: Click the 'Get Formats' button. The app will fetch the media details and available **Video**, **Audio**, **Captions**, or **Photos** options.
-3.  **Select Quality**: Choose your preferred video resolution, audio-only track, caption language, single photo, or **All Photos (ZIP)** archive from the options presented. Tick **Clip to a time range** to save only the part you need.
+3.  **Select Quality**: Choose your preferred video resolution, audio-only track (original stream, or converted to **MP3** or **M4A** when you want a file every device plays), caption language, single photo, or **All Photos (ZIP)** archive from the options presented. Tick **Clip to a time range** to save only the part you need.
 4.  **Download**: Click the 'Download' button, and your file will start downloading directly to your device.
 
 ### Telegram Bot (Optional)
@@ -65,7 +65,7 @@ SaveIt includes an optional Telegram bot that shares the same lookup cache, form
 ## Features
 
 *   **Wide Platform Support**: SaveIt downloads videos, audios, and photos from major platforms, including YouTube, TikTok, Instagram, Twitter / X, Facebook, LinkedIn, and Twitch, powered by `yt-dlp` and `gallery-dl`.
-*   **Audio Extraction & Photo Galleries**: Extract clean audio-only tracks (M4A, MP3, WebM/Opus) from any video, or paste photo posts and multi-image carousels to download original images individually or packaged together as a single ZIP archive.
+*   **Audio Extraction & Photo Galleries**: Extract clean audio-only tracks (M4A, MP3, WebM/Opus) from any video, or convert the best audio to MP3 or M4A for phones that cannot play WebM/Opus, and paste photo posts and multi-image carousels to download original images individually or packaged together as a single ZIP archive.
 *   **Captions (SRT)**: Download human-written or auto-generated caption tracks as SRT files. The original language and English are listed first, so the right track is one tap away.
 *   **Clip to a Time Range**: Download only the part you need. Tick "Clip to a time range", enter a start and end time, and just that segment is fetched and saved.
 *   **Video Format Selection**: After pasting a URL, the application quickly presents you with various video and audio quality options, allowing you to choose the exact format you need.
@@ -207,6 +207,16 @@ SaveIt exposes two main API endpoints for fetching video information and initiat
       "has_audio": true
     },
     {
+      "format_id": "audio-mp3",
+      "label": "MP3 (converted)",
+      "ext": "mp3",
+      "height": 0,
+      "filesize": 0,
+      "filesize_approx": false,
+      "has_video": false,
+      "has_audio": true
+    },
+    {
       "format_id": "251",
       "label": "Audio only (WEBM 192k 2MB)",
       "ext": "webm",
@@ -230,6 +240,14 @@ SaveIt exposes two main API endpoints for fetching video information and initiat
 Caption tracks are returned in the `subtitles` array (`format_id` values such as
 `subs-en` or `subs-auto-en`). Passing one of those ids to `/api/download`
 fetches just the SRT file, without downloading any media.
+
+Two synthetic audio ids appear first in the audio options: `audio-mp3` and
+`audio-m4a`. Passing one of them downloads the best audio stream and converts
+it with ffmpeg (`--extract-audio --audio-format mp3|m4a --audio-quality 0`), so
+the result plays on any phone even when the site only streams WebM/Opus.
+`audio-m4a` is left out when the site already offers an M4A/MP4 audio track,
+and `audio-mp3` is left out when it already offers an MP3. Both can be combined
+with `start` and `end`.
 
 #### POST /api/download
 

@@ -407,7 +407,98 @@ func TestParseInfoPrefersOriginalAudioOverDubbed(t *testing.T) {
 	if info.Formats[0].FormatID != "137+140-6" {
 		t.Errorf("video merged format = %q, want 137+140-6 (original English audio)", info.Formats[0].FormatID)
 	}
-	if info.Formats[1].FormatID != "140-6" {
-		t.Errorf("audio-only format = %q, want 140-6 (original English audio)", info.Formats[1].FormatID)
+	found := false
+	for _, f := range info.Formats {
+		if f.FormatID == "140-6" {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("audio-only format 140-6 (original English audio) missing: %+v", info.Formats)
+	}
+}
+
+func TestParseAudioConvertFormat(t *testing.T) {
+	cases := []struct {
+		in   string
+		want string
+		ok   bool
+	}{
+		{AudioMP3Format, "mp3", true},
+		{AudioM4AFormat, "m4a", true},
+		{"audio-mp3-251", "", false},
+		{"251", "", false},
+		{"subs-en", "", false},
+		{"", "", false},
+	}
+	for _, tc := range cases {
+		got, ok := ParseAudioConvertFormat(tc.in)
+		if got != tc.want || ok != tc.ok {
+			t.Errorf("ParseAudioConvertFormat(%q) = (%q, %v), want (%q, %v)", tc.in, got, ok, tc.want, tc.ok)
+		}
+	}
+}
+
+func audioConversionInfo(t *testing.T, formats []map[string]any) []Format {
+	t.Helper()
+	data, err := json.Marshal(map[string]any{
+		"id": "x", "title": "Song", "formats": formats,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	info, err := ParseInfo(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return info.Formats
+}
+
+func audioIDs(list []Format) []string {
+	var ids []string
+	for _, f := range list {
+		if f.HasAudio && !f.HasVideo {
+			ids = append(ids, f.FormatID)
+		}
+	}
+	return ids
+}
+
+func TestParseInfoAudioConversions(t *testing.T) {
+	video := map[string]any{"format_id": "137", "ext": "mp4", "protocol": "https", "height": 1080, "vcodec": "avc1", "acodec": "none", "tbr": 2500}
+	m4a := map[string]any{"format_id": "140", "ext": "m4a", "protocol": "https", "vcodec": "none", "acodec": "mp4a.40.2", "abr": 129}
+	webm := map[string]any{"format_id": "251", "ext": "webm", "protocol": "https", "vcodec": "none", "acodec": "opus", "abr": 156}
+	mp3 := map[string]any{"format_id": "mp3-native", "ext": "mp3", "protocol": "https", "vcodec": "none", "acodec": "mp3", "abr": 128}
+	combined := map[string]any{"format_id": "18", "ext": "mp4", "protocol": "https", "height": 360, "vcodec": "avc1", "acodec": "mp4a.40.2", "tbr": 500}
+
+	cases := []struct {
+		name string
+		raw  []map[string]any
+		want []string // audio-only ids, in order
+	}{
+		{"m4a and webm sources: MP3 conversion only", []map[string]any{video, m4a, webm}, []string{AudioMP3Format, "140", "251"}},
+		{"opus only: MP3 and M4A conversions", []map[string]any{video, webm}, []string{AudioMP3Format, AudioM4AFormat, "251"}},
+		{"native MP3 source: M4A conversion only", []map[string]any{mp3}, []string{AudioM4AFormat, "mp3-native"}},
+		{"no audio-only streams: no conversions", []map[string]any{combined}, nil},
+		{"video only: no conversions", []map[string]any{video}, nil},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := audioIDs(audioConversionInfo(t, tc.raw))
+			if strings.Join(got, ",") != strings.Join(tc.want, ",") {
+				t.Fatalf("audio formats = %v, want %v", got, tc.want)
+			}
+			for _, f := range audioConversionInfo(t, tc.raw) {
+				if !strings.HasPrefix(f.FormatID, "audio-") {
+					continue
+				}
+				if f.Ext != strings.TrimPrefix(f.FormatID, "audio-") || !f.HasAudio || f.HasVideo || f.Filesize != 0 {
+					t.Errorf("converted format has wrong fields: %+v", f)
+				}
+				if f.Label != strings.ToUpper(f.Ext)+" (converted)" {
+					t.Errorf("label = %q", f.Label)
+				}
+			}
+		})
 	}
 }

@@ -647,6 +647,9 @@
                 else if (h > 0) name = 'Lowest';
                 return { name, hint: h > 0 ? h + 'p' : '' };
             }
+            if (fmt.format_id === 'audio-mp3' || fmt.format_id === 'audio-m4a') {
+                return { name: fmt.ext.toUpperCase(), hint: 'Converted · plays anywhere' };
+            }
             const m = /(\d+)k\)/.exec(fmt.label || '');
             const kbps = m ? +m[1] : 0;
             let name = 'Audio';
@@ -1262,6 +1265,10 @@
                     return ['Almost done...', 'Packaging photos into a ZIP archive.'];
                 }
                 return ['Getting your photo ready · ' + Math.floor(job.progress || 0) + '%', 'It will save to your device automatically.'];
+            }
+            if (job.phase === 'converting') {
+                const target = selectedFormatID === 'audio-m4a' ? 'M4A' : 'MP3';
+                return ['Almost done...', 'Converting the audio to ' + target + '.'];
             }
             if (job.phase === 'merging') return ['Almost done...', 'Joining the video and sound together.'];
             let title = 'Getting your clip ready';
