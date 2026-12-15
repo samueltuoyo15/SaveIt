@@ -550,6 +550,71 @@ func TestRejectedUploadFallsBackToDownloadLink(t *testing.T) {
 	}
 }
 
+const captionedVideoInfo = `{"title":"Big Buck Bunny","author":"Blender","formats":[
+	{"format_id":"137+140","label":"1080p MP4 48 MB","ext":"mp4","filesize":50331648}],
+	"subtitles":[
+	{"lang":"en","label":"English","format_id":"subs-en"},
+	{"lang":"fr","label":"French","format_id":"subs-auto-fr","auto":true}]}`
+
+func TestCaptionsMenuBackAndDownload(t *testing.T) {
+	api := newFakeAPI(t)
+	srt := []byte("1\n00:00:01,000 --> 00:00:03,000\nHello\n")
+	dl := &fakeDownloads{script: []Download{finished(t, "Big Buck Bunny.en.srt", srt)}}
+	startBot(t, api, Config{
+		Lookup:    func(string) ([]byte, bool, error) { return []byte(captionedVideoInfo), false, nil },
+		Downloads: dl,
+		PollEvery: 10 * time.Millisecond,
+	})
+
+	api.push(privateText(42, "https://youtu.be/aqz-KE-bpKQ"))
+	offerMsg := api.said("Big Buck Bunny")
+	api.push(tap(42, buttonFor(t, offerMsg, "Captions (SRT)")))
+	subsMsg := api.said("Select a caption track:")
+
+	api.push(tap(42, buttonFor(t, subsMsg, "Back")))
+	waitUntil(t, func() bool { return api.count("editMessageText") >= 3 })
+	backMsg := api.waitFor("restored format keyboard", func(c call) bool {
+		return c.method == "editMessageText" && strings.Contains(c.params["reply_markup"], "1080p MP4 48 MB")
+	})
+
+	api.push(tap(42, buttonFor(t, backMsg, "Captions (SRT)")))
+	waitUntil(t, func() bool { return api.count("editMessageText") >= 4 })
+	subsMsg2 := api.waitFor("captions menu reopened", func(c call) bool {
+		return c.method == "editMessageText" && strings.Contains(c.params["reply_markup"], "French (Auto · SRT)")
+	})
+
+	api.push(tap(42, buttonFor(t, subsMsg2, "English (SRT)")))
+	sent := api.waitFor("sendDocument", func(c call) bool { return c.method == "sendDocument" })
+	if string(sent.file) != string(srt) || sent.params["document"] != "Big Buck Bunny.en.srt" {
+		t.Fatalf("sendDocument got name=%q file=%q", sent.params["document"], sent.file)
+	}
+	if want := "https://youtu.be/aqz-KE-bpKQ subs-en Big Buck Bunny"; len(dl.started) != 1 || dl.started[0] != want {
+		t.Fatalf("started %q, want %q", dl.started, want)
+	}
+}
+
+func TestOfferWithoutSubtitlesHidesCaptionsButton(t *testing.T) {
+	api := newFakeAPI(t)
+	startBot(t, api, Config{})
+
+	api.push(privateText(42, "https://youtu.be/aqz-KE-bpKQ"))
+	got := api.said("Big Buck Bunny")
+	if strings.Contains(got.params["reply_markup"], "Captions (SRT)") {
+		t.Fatalf("keyboard should not include Captions button: %s", got.params["reply_markup"])
+	}
+}
+
+func TestExpiredCaptionButtonsAskForTheLinkAgain(t *testing.T) {
+	api := newFakeAPI(t)
+	startBot(t, api, Config{Downloads: &fakeDownloads{}})
+
+	api.push(tap(42, "s:ffffffff"))
+	api.push(tap(42, "b:ffffffff"))
+	api.push(tap(42, "sub:ffffffff:0"))
+	waitUntil(t, func() bool { return api.count("editMessageText") >= 3 })
+	api.said("This button has expired. Send the link again.")
+}
+
 type writerFunc func([]byte) (int, error)
 
 func (f writerFunc) Write(p []byte) (int, error) { return f(p) }
