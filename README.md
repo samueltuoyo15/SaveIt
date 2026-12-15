@@ -67,7 +67,7 @@ SaveIt includes an optional Telegram bot that shares the same lookup cache, form
 *   **Wide Platform Support**: SaveIt downloads videos, audios, and photos from major platforms, including YouTube, TikTok, Instagram, Twitter / X, Facebook, LinkedIn, and Twitch, powered by `yt-dlp` and `gallery-dl`.
 *   **Audio Extraction & Photo Galleries**: Extract clean audio-only tracks (M4A, MP3, WebM/Opus) from any video, or convert the best audio to MP3 or M4A for phones that cannot play WebM/Opus, and paste photo posts and multi-image carousels to download original images individually or packaged together as a single ZIP archive.
 *   **Captions (SRT)**: Download human-written or auto-generated caption tracks as SRT files. The original language and English are listed first, so the right track is one tap away.
-*   **Clip to a Time Range**: Download only the part you need. Tick "Clip to a time range", enter a start and end time, and just that segment is fetched and saved.
+*   **Clip to a Time Range & GIF Export**: Download only the part you need. Tick "Clip to a time range", enter a start and end time, and just that segment is fetched and saved. For short video clips (up to 15 seconds), tick "Save as GIF" to export a looped GIF directly.
 *   **Video Format Selection**: After pasting a URL, the application quickly presents you with various video and audio quality options, allowing you to choose the exact format you need.
     ```mermaid
     sequenceDiagram

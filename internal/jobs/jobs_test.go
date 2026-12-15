@@ -1,6 +1,8 @@
 package jobs
 
 import (
+	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"net/http"
@@ -178,6 +180,9 @@ func TestClipValidate(t *testing.T) {
 		{Clip{Start: 30, End: 30}, false},
 		{Clip{Start: -1, End: 30}, false},
 		{Clip{End: 24*60*60 + 1}, false},
+		{Clip{GIF: true}, false},
+		{Clip{Start: 5, End: 20, GIF: true}, true},
+		{Clip{Start: 5, End: 21, GIF: true}, false},
 	}
 	for _, tc := range cases {
 		err := tc.clip.Validate()
@@ -210,7 +215,9 @@ func TestJobKeyIncludesClip(t *testing.T) {
 	}
 	a := jobKey("https://youtu.be/x", "22", Clip{Start: 30, End: 60})
 	b := jobKey("https://youtu.be/x", "22", Clip{Start: 30, End: 90})
-	if a == base || b == base || a == b {
+	g := jobKey("https://youtu.be/x", "22", Clip{Start: 30, End: 40, GIF: true})
+	v := jobKey("https://youtu.be/x", "22", Clip{Start: 30, End: 40})
+	if a == base || b == base || a == b || g == v {
 		t.Fatal("clips must get their own job keys")
 	}
 }
@@ -223,6 +230,45 @@ func TestClipFilename(t *testing.T) {
 	}
 	if name != "My Video (clip 30s-1m15s).mp4" {
 		t.Errorf("clip filename = %q", name)
+	}
+
+	gj := &Job{status: StatusDone, path: "/tmp/abc.gif", title: "My Video", format: "22", clip: Clip{Start: 5, End: 15, GIF: true}}
+	_, gname, ok := gj.File()
+	if !ok || gname != "My Video (clip 5s-15s).gif" {
+		t.Errorf("gif clip filename = %q (ok=%v)", gname, ok)
+	}
+}
+
+func TestConvertToGIF(t *testing.T) {
+	if _, err := exec.LookPath("ffmpeg"); err != nil {
+		t.Skip("ffmpeg not installed")
+	}
+	dir := t.TempDir()
+	prefix := filepath.Join(dir, "job1")
+	src := prefix + ".mp4"
+	gen := exec.Command("ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "testsrc=duration=1:size=160x120:rate=10", "-pix_fmt", "yuv420p", src)
+	if out, err := gen.CombinedOutput(); err != nil {
+		t.Fatalf("generate test mp4: %v (%s)", err, out)
+	}
+
+	m := &Manager{}
+	j := &Job{ID: "job1", clip: Clip{Start: 0, End: 1, GIF: true}}
+	got, err := m.convertToGIF(context.Background(), j, prefix, src)
+	if err != nil {
+		t.Fatalf("convertToGIF: %v", err)
+	}
+	if filepath.Ext(got) != ".gif" {
+		t.Fatalf("got %q, want .gif", got)
+	}
+	head, err := os.ReadFile(got)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.HasPrefix(head, []byte("GIF89a")) {
+		t.Fatalf("output missing GIF89a header (len=%d)", len(head))
+	}
+	if _, err := os.Stat(src); !os.IsNotExist(err) {
+		t.Fatal("intermediate mp4 should be removed after GIF conversion")
 	}
 }
 

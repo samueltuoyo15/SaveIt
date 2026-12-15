@@ -41,11 +41,16 @@ const (
 	StatusFailed  Status = "failed"
 )
 
+// MaxGIFSeconds caps GIF clip length so ffmpeg palette encoding stays fast
+// and within the container's memory and disk budgets.
+const MaxGIFSeconds = 15
+
 // Clip is a time range in seconds from the start of the media. Zero values
 // mean no clip, so the whole file is downloaded.
 type Clip struct {
-	Start int `json:"start,omitempty"`
-	End   int `json:"end,omitempty"`
+	Start int  `json:"start,omitempty"`
+	End   int  `json:"end,omitempty"`
+	GIF   bool `json:"gif,omitempty"`
 }
 
 // Enabled reports whether the clip selects a range.
@@ -57,11 +62,16 @@ func (c Clip) Validate() error {
 	case c.Start < 0 || c.End < 0:
 		return errors.New("Clip times must be positive.")
 	case !c.Enabled():
+		if c.GIF {
+			return errors.New("GIF export requires a clip time range.")
+		}
 		return nil
 	case c.End <= c.Start:
 		return errors.New("Clip end must be after the start.")
 	case c.End > 24*60*60:
 		return errors.New("Clips can be at most 24 hours long.")
+	case c.GIF && c.End-c.Start > MaxGIFSeconds:
+		return fmt.Errorf("GIF clips can be at most %d seconds long.", MaxGIFSeconds)
 	}
 	return nil
 }
@@ -252,6 +262,9 @@ func jobKey(videoURL, format string, clip Clip) string {
 	if clip.Enabled() {
 		raw += fmt.Sprintf("\x00%d-%d", clip.Start, clip.End)
 	}
+	if clip.GIF {
+		raw += "\x00gif"
+	}
 	sum := sha256.Sum256([]byte(raw))
 	return hex.EncodeToString(sum[:])
 }
@@ -349,34 +362,87 @@ func (m *Manager) download(ctx context.Context, j *Job, prefix string) (string, 
 		return m.downloadSubtitle(ctx, j, prefix, lang, auto)
 	}
 
+	var path string
+	var err error
 	proxyEnabled := ytdlp.ProxyDownloadsEnabled()
 	if proxyEnabled && ytdlp.IsYouTubeURL(j.url) {
-		return m.runYTDLP(ctx, j, prefix, true)
+		path, err = m.runYTDLP(ctx, j, prefix, true)
+	} else {
+		path, err = m.runYTDLP(ctx, j, prefix, false)
+		if err != nil && proxyEnabled && ctx.Err() == nil {
+			log.Printf("[jobs] %s direct download failed (%v), retrying via proxy", j.ID, err)
+			cleanup(prefix)
+			j.mu.Lock()
+			j.phase = "downloading"
+			j.part = 0
+			j.dl = 0
+			j.total = 0
+			j.speed = 0
+			j.eta = 0
+			j.mu.Unlock()
+			path, err = m.runYTDLP(ctx, j, prefix, true)
+		}
 	}
-
-	path, err := m.runYTDLP(ctx, j, prefix, false)
-	if err == nil || !proxyEnabled || ctx.Err() != nil {
-		return path, err
+	if err != nil {
+		return "", err
 	}
+	if j.clip.GIF {
+		return m.convertToGIF(ctx, j, prefix, path)
+	}
+	return path, nil
+}
 
-	log.Printf("[jobs] %s direct download failed (%v), retrying via proxy", j.ID, err)
-	cleanup(prefix)
+// convertToGIF encodes a clipped video into a looped GIF with a two-pass
+// palette in a single filter graph, capped at 480px wide and 12 fps so
+// conversion stays fast and within container memory limits.
+func (m *Manager) convertToGIF(ctx context.Context, j *Job, prefix, srcPath string) (string, error) {
 	j.mu.Lock()
-	j.phase = "downloading"
-	j.part = 0
-	j.dl = 0
-	j.total = 0
+	j.phase = "converting"
 	j.speed = 0
 	j.eta = 0
 	j.mu.Unlock()
 
-	return m.runYTDLP(ctx, j, prefix, true)
+	gifPath := prefix + ".gif"
+	const filter = "fps=12,scale=480:-1:flags=lanczos,split[s0][s1];[s0]palettegen=stats_mode=diff[p];[s1][p]paletteuse=dither=bayer:bayer_scale=3"
+	cmd := exec.CommandContext(ctx, "ffmpeg",
+		"-y", "-v", "error",
+		"-i", srcPath,
+		"-vf", filter,
+		"-loop", "0",
+		gifPath,
+	)
+	killGroup(cmd)
+	cmd.WaitDelay = 5 * time.Second
+
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		_ = os.Remove(gifPath)
+		if ctx.Err() == context.Canceled {
+			return "", errors.New("download was cancelled")
+		}
+		if ctx.Err() == context.DeadlineExceeded {
+			return "", errors.New("download timed out")
+		}
+		msg := strings.ToLower(string(out))
+		if strings.Contains(msg, "does not contain any stream") || strings.Contains(msg, "matches no streams") {
+			return "", errors.New("GIF export is only available for video formats.")
+		}
+		log.Printf("[jobs] %s ffmpeg gif conversion failed: %v (%s)", j.ID, err, strings.TrimSpace(string(out)))
+		return "", errors.New("Could not convert this clip to a GIF. Try a different video quality.")
+	}
+	_ = os.Remove(srcPath)
+	return gifPath, nil
 }
 
 func (m *Manager) runYTDLP(ctx context.Context, j *Job, prefix string, useProxy bool) (string, error) {
+	formatID := j.format
+	if j.clip.GIF {
+		// GIFs have no audio, so skip the separate audio stream and merge step.
+		formatID, _, _ = strings.Cut(formatID, "+")
+	}
 	opts := ytdlp.DownloadOpts{
 		URL:         j.url,
-		FormatID:    j.format,
+		FormatID:    formatID,
 		OutTemplate: prefix + ".%(ext)s",
 		Section:     j.clip.Section(),
 		UseProxy:    useProxy,

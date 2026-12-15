@@ -23,6 +23,7 @@ someone (including future you) might want to undo.
 | 0015 | [Clip downloads by time range](0015-clip-downloads.md)              | Accepted |
 | 0016 | [Clip range in the Telegram bot](0016-telegram-clips.md)             | Accepted |
 | 0017 | [Audio conversion to MP3 and M4A](0017-audio-conversion.md)         | Accepted |
+| 0018 | [Clip-to-GIF export](0018-clip-to-gif.md)                           | Accepted |
 
 ## Template
 
