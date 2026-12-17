@@ -288,30 +288,68 @@ func DownloadSingle(ctx context.Context, mediaURL string, index int, destDir str
 	return files[0], nil
 }
 
-// CreateZip compresses files into a target zip archive.
-func CreateZip(zipPath string, files []string) error {
+// CreateZip packages files into a target zip archive without re-compressing
+// already-compressed media. Any partial archive is removed on error.
+func CreateZip(zipPath string, files []string) (retErr error) {
 	zFile, err := os.Create(zipPath)
 	if err != nil {
 		return err
 	}
-	defer zFile.Close()
+	defer func() {
+		if retErr != nil {
+			_ = zFile.Close()
+			_ = os.Remove(zipPath)
+		}
+	}()
 
 	zw := zip.NewWriter(zFile)
-	defer zw.Close()
+	usedNames := make(map[string]int, len(files))
 
 	for _, fPath := range files {
-		f, err := os.Open(fPath)
-		if err != nil {
-			continue
+		if err := addFileToZip(zw, fPath, uniqueZipName(filepath.Base(fPath), usedNames)); err != nil {
+			_ = zw.Close()
+			return err
 		}
-		name := filepath.Base(fPath)
-		w, err := zw.Create(name)
-		if err == nil {
-			_, _ = io.Copy(w, f)
-		}
-		f.Close()
 	}
-	return nil
+
+	if err := zw.Close(); err != nil {
+		return err
+	}
+	return zFile.Close()
+}
+
+func addFileToZip(zw *zip.Writer, fPath, name string) error {
+	f, err := os.Open(fPath)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+
+	w, err := zw.CreateHeader(&zip.FileHeader{
+		Name:   name,
+		Method: zip.Store,
+	})
+	if err != nil {
+		return err
+	}
+	_, err = io.Copy(w, f)
+	return err
+}
+
+func uniqueZipName(base string, used map[string]int) string {
+	used[base]++
+	if used[base] == 1 {
+		return base
+	}
+	ext := filepath.Ext(base)
+	stem := strings.TrimSuffix(base, ext)
+	for n := used[base]; ; n++ {
+		candidate := fmt.Sprintf("%s-%d%s", stem, n, ext)
+		if used[candidate] == 0 {
+			used[candidate] = 1
+			return candidate
+		}
+	}
 }
 
 func cleanGalleryError(errStr string) string {
