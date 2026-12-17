@@ -40,7 +40,7 @@ func deliveryFor(name string, size int64, baseURL string) delivery {
 		return sendAnimation
 	case ".m4a", ".mp3":
 		return sendAudio
-	case ".jpg", ".jpeg", ".png", ".webp":
+	case ".jpg", ".jpeg", ".png": // Telegram sendPhoto rejects .webp; fall through to sendDocument
 		if size <= maxPhotoUpload {
 			return sendPhoto
 		}
