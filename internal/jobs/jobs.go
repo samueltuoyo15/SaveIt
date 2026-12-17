@@ -362,26 +362,20 @@ func (m *Manager) download(ctx context.Context, j *Job, prefix string) (string, 
 		return m.downloadSubtitle(ctx, j, prefix, lang, auto)
 	}
 
-	var path string
-	var err error
 	proxyEnabled := ytdlp.ProxyDownloadsEnabled()
-	if proxyEnabled && ytdlp.IsYouTubeURL(j.url) {
+	path, err := m.runYTDLP(ctx, j, prefix, false)
+	if err != nil && proxyEnabled && ctx.Err() == nil {
+		log.Printf("[jobs] %s direct download failed (%v), retrying via download proxy", j.ID, err)
+		cleanup(prefix)
+		j.mu.Lock()
+		j.phase = "downloading"
+		j.part = 0
+		j.dl = 0
+		j.total = 0
+		j.speed = 0
+		j.eta = 0
+		j.mu.Unlock()
 		path, err = m.runYTDLP(ctx, j, prefix, true)
-	} else {
-		path, err = m.runYTDLP(ctx, j, prefix, false)
-		if err != nil && proxyEnabled && ctx.Err() == nil {
-			log.Printf("[jobs] %s direct download failed (%v), retrying via proxy", j.ID, err)
-			cleanup(prefix)
-			j.mu.Lock()
-			j.phase = "downloading"
-			j.part = 0
-			j.dl = 0
-			j.total = 0
-			j.speed = 0
-			j.eta = 0
-			j.mu.Unlock()
-			path, err = m.runYTDLP(ctx, j, prefix, true)
-		}
 	}
 	if err != nil {
 		return "", err

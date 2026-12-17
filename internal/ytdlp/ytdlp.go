@@ -57,10 +57,19 @@ func proxyArgs() []string {
 	return nil
 }
 
-// ProxyDownloadsEnabled reports whether proxied downloads are enabled and a
-// proxy URL is configured.
+func downloadProxyArgs() []string {
+	if p := strings.TrimSpace(os.Getenv("YTDLP_DOWNLOAD_PROXY_URL")); p != "" {
+		return []string{"--proxy", p}
+	}
+	if strings.ToLower(strings.TrimSpace(os.Getenv("YTDLP_PROXY_DOWNLOADS"))) == "true" {
+		return proxyArgs()
+	}
+	return nil
+}
+
+// ProxyDownloadsEnabled reports whether media downloads can fall back to a proxy.
 func ProxyDownloadsEnabled() bool {
-	return strings.ToLower(strings.TrimSpace(os.Getenv("YTDLP_PROXY_DOWNLOADS"))) == "true" && len(proxyArgs()) > 0
+	return len(downloadProxyArgs()) > 0
 }
 
 // IsYouTubeURL reports whether rawURL points to YouTube (which blocks
@@ -166,7 +175,7 @@ func DownloadArgs(o DownloadOpts) []string {
 	}
 	args = append(args, commonArgs()...)
 	if o.UseProxy {
-		args = append(args, proxyArgs()...)
+		args = append(args, downloadProxyArgs()...)
 	}
 	return append(args, "--", o.URL)
 }

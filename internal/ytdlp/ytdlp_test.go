@@ -27,16 +27,27 @@ func TestIsYouTubeURL(t *testing.T) {
 }
 
 func TestDownloadArgsProxyToggle(t *testing.T) {
-	t.Setenv("YTDLP_PROXY_URL", "http://u:p@proxy.local:823")
+	t.Setenv("YTDLP_PROXY_URL", "http://u:p@lookup.local:8080")
+	t.Setenv("YTDLP_DOWNLOAD_PROXY_URL", "")
+	t.Setenv("YTDLP_PROXY_DOWNLOADS", "false")
+
+	if ProxyDownloadsEnabled() {
+		t.Fatal("ProxyDownloadsEnabled must be false when download proxy is unset and YTDLP_PROXY_DOWNLOADS=false")
+	}
 
 	direct := DownloadArgs(DownloadOpts{URL: "https://x.com/u/status/1", FormatID: "best", OutTemplate: "/tmp/out.%(ext)s"})
 	if slices.Contains(direct, "--proxy") {
 		t.Fatalf("direct DownloadArgs must not contain --proxy: %v", direct)
 	}
 
+	t.Setenv("YTDLP_DOWNLOAD_PROXY_URL", "http://u:p@static.local:41811")
+	if !ProxyDownloadsEnabled() {
+		t.Fatal("ProxyDownloadsEnabled must be true when YTDLP_DOWNLOAD_PROXY_URL is set")
+	}
 	proxied := DownloadArgs(DownloadOpts{URL: "https://www.youtube.com/watch?v=1", FormatID: "best", OutTemplate: "/tmp/out.%(ext)s", UseProxy: true})
-	if !slices.Contains(proxied, "--proxy") {
-		t.Fatalf("proxied DownloadArgs must contain --proxy: %v", proxied)
+	pi := slices.Index(proxied, "--proxy")
+	if pi < 0 || pi+1 >= len(proxied) || proxied[pi+1] != "http://u:p@static.local:41811" {
+		t.Fatalf("proxied DownloadArgs must use YTDLP_DOWNLOAD_PROXY_URL: %v", proxied)
 	}
 }
 

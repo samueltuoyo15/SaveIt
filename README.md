@@ -302,8 +302,9 @@ A direct video stream (e.g., `video/mp4` content) which triggers a file download
 | `DOWNLOAD_TTL_MIN` | `10` | How long a finished file is kept so repeat downloads are instant. |
 | `YTDLP_AUTO_UPDATE` | `true` | Run `yt-dlp -U` on startup and every 12h. YouTube breaks old versions (HTTP 403) quickly. |
 | `YTDLP_COOKIES_B64` | (not set) | Base64 of a YouTube `cookies.txt` (throwaway account). Fixes "Sign in to confirm you're not a bot" on server IPs. Or use `YTDLP_COOKIES_FILE` with a path. |
-| `YTDLP_PROXY_URL` | (not set) | Optional residential or ISP HTTP proxy URL for YouTube and fallback metadata/media requests when datacenter IPs are blocked. |
-| `YTDLP_PROXY_DOWNLOADS` | `false` | Optional boolean (`true`/`false`). Set to `true` to also route video file downloads through the proxy. |
+| `YTDLP_PROXY_URL` | (not set) | Optional residential or ISP HTTP proxy URL for YouTube and fallback metadata/caption requests when datacenter IPs are blocked. |
+| `YTDLP_DOWNLOAD_PROXY_URL` | (not set) | Optional separate HTTP proxy URL used only as a fallback if direct media downloads fail (keeps rotating lookup bandwidth untouched). |
+| `YTDLP_PROXY_DOWNLOADS` | `false` | Optional boolean (`true`/`false`). Set to `true` to also fall back to `YTDLP_PROXY_URL` when `YTDLP_DOWNLOAD_PROXY_URL` is unset. |
 | `TELEGRAM_BOT_TOKEN` | (not set) | Optional Telegram Bot API token from `@BotFather`. When unset, the bot does not start. |
 | `PUBLIC_BASE_URL` | (not set) | Optional public base URL of this SaveIt instance (e.g. `https://saveit.example.com`) used by the Telegram bot to link files larger than 50 MB. |
 
