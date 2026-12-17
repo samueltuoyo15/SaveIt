@@ -470,9 +470,10 @@ func TestVanishedJobsAskForTheLinkAgain(t *testing.T) {
 func TestProgressNamesEachPhase(t *testing.T) {
 	api := newFakeAPI(t)
 	queued := Download{Snapshot: jobs.Snapshot{Status: jobs.StatusQueued}}
+	converting := Download{Snapshot: jobs.Snapshot{Status: jobs.StatusRunning, Phase: "converting", Progress: 100}}
 	merging := Download{Snapshot: jobs.Snapshot{Status: jobs.StatusRunning, Phase: "merging", Progress: 100}}
 	startBot(t, api, Config{
-		Downloads: &fakeDownloads{script: []Download{queued, running(0), merging, finished(t, "a.m4a", []byte("aac"))}},
+		Downloads: &fakeDownloads{script: []Download{queued, running(0), converting, merging, finished(t, "a.m4a", []byte("aac"))}},
 		PollEvery: 10 * time.Millisecond,
 	})
 	api.push(privateText(42, "https://youtu.be/aqz-KE-bpKQ"))
@@ -480,6 +481,7 @@ func TestProgressNamesEachPhase(t *testing.T) {
 
 	api.said("Waiting for a free download slot...")
 	api.said("Downloading 0% · 3.1 MB/s · 6s left")
+	api.said("Converting audio...")
 	api.said("Finishing up...")
 	api.waitFor("sendAudio", func(c call) bool { return c.method == "sendAudio" && string(c.file) == "aac" })
 }
@@ -881,5 +883,28 @@ func TestLongClipHidesSaveAsGIFButton(t *testing.T) {
 	clipped := api.said("Clip 0:10-0:30")
 	if strings.Contains(clipped.params["reply_markup"], "Save as GIF") {
 		t.Fatalf("clips over %ds should not show Save as GIF: %s", jobs.MaxGIFSeconds, clipped.params["reply_markup"])
+	}
+}
+
+func TestPhotoOfferHidesClipButton(t *testing.T) {
+	const photoInfo = `{
+		"title": "Sunset Photo",
+		"formats": [
+			{"format_id": "photo-1", "label": "Photo 1", "ext": "jpg", "has_photo": true}
+		]
+	}`
+	api := newFakeAPI(t)
+	startBot(t, api, Config{
+		Lookup:    func(string) ([]byte, bool, error) { return []byte(photoInfo), false, nil },
+		Downloads: &fakeDownloads{},
+	})
+
+	api.push(privateText(42, "https://www.instagram.com/p/abc123/"))
+	offer := api.said("Sunset Photo")
+	if strings.Contains(offer.params["reply_markup"], "Clip a range") {
+		t.Fatalf("photo offer should not show Clip a range: %s", offer.params["reply_markup"])
+	}
+	if !strings.Contains(offer.params["reply_markup"], "Photo 1") {
+		t.Fatalf("photo offer missing Photo 1 button: %s", offer.params["reply_markup"])
 	}
 }

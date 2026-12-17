@@ -328,7 +328,7 @@ func (b *Bot) onTap(ctx context.Context, q *callbackQuery) {
 			b.deliver(ctx, chatID, msgID, jobID, o.title+clipSuffix(clip), d)
 			return
 		}
-		if text := progressText(d.Snapshot); text != shown {
+		if text := progressText(d.Snapshot, clip.GIF); text != shown {
 			shown = text
 			_ = b.api.edit(ctx, chatID, msgID, text, cancelButton)
 		}
@@ -552,23 +552,35 @@ func offerKeyboard(o *offer, key string) *keyboard {
 	for i, f := range o.formats {
 		kb.Rows = append(kb.Rows, []button{{Text: f.Label, Data: fmt.Sprintf("d:%s:%d", key, i)}})
 	}
-	if o.clip.Enabled() {
-		if o.clip.End-o.clip.Start <= jobs.MaxGIFSeconds {
-			if _, ok := gifFormatFor(o.formats); ok {
-				kb.Rows = append(kb.Rows, []button{{Text: "Save as GIF", Data: "g:" + key}})
+	if canClip(o.formats) {
+		if o.clip.Enabled() {
+			if o.clip.End-o.clip.Start <= jobs.MaxGIFSeconds {
+				if _, ok := gifFormatFor(o.formats); ok {
+					kb.Rows = append(kb.Rows, []button{{Text: "Save as GIF", Data: "g:" + key}})
+				}
 			}
+			kb.Rows = append(kb.Rows, []button{
+				{Text: "Change clip", Data: "k:" + key},
+				{Text: "Full video", Data: "n:" + key},
+			})
+		} else {
+			kb.Rows = append(kb.Rows, []button{{Text: "Clip a range", Data: "k:" + key}})
 		}
-		kb.Rows = append(kb.Rows, []button{
-			{Text: "Change clip", Data: "k:" + key},
-			{Text: "Full video", Data: "n:" + key},
-		})
-	} else {
-		kb.Rows = append(kb.Rows, []button{{Text: "Clip a range", Data: "k:" + key}})
 	}
 	if len(o.subtitles) > 0 {
 		kb.Rows = append(kb.Rows, []button{{Text: "Captions (SRT)", Data: "s:" + key}})
 	}
 	return kb
+}
+
+// canClip reports whether an offer has at least one non-photo format.
+func canClip(list []formats.Format) bool {
+	for _, f := range list {
+		if !f.HasPhoto && !strings.HasPrefix(f.FormatID, "photo-") {
+			return true
+		}
+	}
+	return false
 }
 
 func clipSuffix(c jobs.Clip) string {
@@ -680,12 +692,15 @@ func (b *Bot) deliver(ctx context.Context, chatID, msgID int64, jobID, title str
 	_ = b.api.edit(ctx, chatID, msgID, "Sent.", nil)
 }
 
-func progressText(s jobs.Snapshot) string {
+func progressText(s jobs.Snapshot, isGIF bool) string {
 	switch {
 	case s.Status == jobs.StatusQueued:
 		return "Waiting for a free download slot..."
 	case s.Phase == "converting":
-		return "Converting clip to GIF..."
+		if isGIF {
+			return "Converting clip to GIF..."
+		}
+		return "Converting audio..."
 	case s.Phase == "merging": // also yt-dlp's fixups on audio-only files
 		return "Finishing up..."
 	}
