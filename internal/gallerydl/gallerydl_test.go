@@ -1,8 +1,10 @@
 package gallerydl
 
 import (
+	"archive/zip"
 	"context"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -39,25 +41,75 @@ func TestParseJSON(t *testing.T) {
 }
 
 func TestCreateZip(t *testing.T) {
-	tmpDir, err := os.MkdirTemp("", "zip_test")
-	if err != nil {
+	tmpDir := t.TempDir()
+
+	dirA := filepath.Join(tmpDir, "a")
+	dirB := filepath.Join(tmpDir, "b")
+	if err := os.MkdirAll(dirA, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	defer os.RemoveAll(tmpDir)
+	if err := os.MkdirAll(dirB, 0o755); err != nil {
+		t.Fatal(err)
+	}
 
-	f1 := filepath.Join(tmpDir, "img1.jpg")
-	f2 := filepath.Join(tmpDir, "img2.jpg")
-	_ = os.WriteFile(f1, []byte("fake image 1"), 0644)
-	_ = os.WriteFile(f2, []byte("fake image 2"), 0644)
+	f1 := filepath.Join(dirA, "img.jpg")
+	f2 := filepath.Join(dirB, "img.jpg")
+	if err := os.WriteFile(f1, []byte("fake image 1"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(f2, []byte("fake image 2"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 
 	zipOut := filepath.Join(tmpDir, "photos.zip")
 	if err := CreateZip(zipOut, []string{f1, f2}); err != nil {
 		t.Fatalf("CreateZip failed: %v", err)
 	}
 
-	fi, err := os.Stat(zipOut)
-	if err != nil || fi.Size() == 0 {
-		t.Fatalf("zip file not created or empty: %v", err)
+	zr, err := zip.OpenReader(zipOut)
+	if err != nil {
+		t.Fatalf("zip.OpenReader failed: %v", err)
+	}
+	defer zr.Close()
+
+	if len(zr.File) != 2 {
+		t.Fatalf("expected 2 zip entries, got %d", len(zr.File))
+	}
+	got := make(map[string]string, len(zr.File))
+	for _, zf := range zr.File {
+		if zf.Method != zip.Store {
+			t.Errorf("entry %s method = %d, want zip.Store (%d)", zf.Name, zf.Method, zip.Store)
+		}
+		rc, err := zf.Open()
+		if err != nil {
+			t.Fatalf("open %s: %v", zf.Name, err)
+		}
+		data, err := io.ReadAll(rc)
+		_ = rc.Close()
+		if err != nil {
+			t.Fatalf("read %s: %v", zf.Name, err)
+		}
+		got[zf.Name] = string(data)
+	}
+	if got["img.jpg"] != "fake image 1" || got["img-2.jpg"] != "fake image 2" {
+		t.Fatalf("unexpected zip contents: %v", got)
+	}
+}
+
+func TestCreateZipPropagatesErrorAndCleansUp(t *testing.T) {
+	tmpDir := t.TempDir()
+	f1 := filepath.Join(tmpDir, "img1.jpg")
+	if err := os.WriteFile(f1, []byte("fake image 1"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	zipOut := filepath.Join(tmpDir, "broken.zip")
+	err := CreateZip(zipOut, []string{f1, filepath.Join(tmpDir, "missing.jpg")})
+	if err == nil {
+		t.Fatal("expected error for missing input file, got nil")
+	}
+	if _, statErr := os.Stat(zipOut); !os.IsNotExist(statErr) {
+		t.Fatalf("expected partial zip to be removed on error, stat err = %v", statErr)
 	}
 }
 

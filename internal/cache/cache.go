@@ -10,9 +10,12 @@ import (
 	"github.com/redis/go-redis/v9"
 )
 
+const cacheOpTimeout = 1 * time.Second
+
 type Cache struct {
-	rdb *redis.Client
-	ctx context.Context
+	rdb       *redis.Client
+	ctx       context.Context
+	opTimeout time.Duration
 }
 
 func New(redisURL string) (*Cache, error) {
@@ -24,6 +27,9 @@ func New(redisURL string) (*Cache, error) {
 		opts = parsed
 	}
 
+	// Let per-operation context deadlines bound socket reads and writes.
+	opts.ContextTimeoutEnabled = true
+
 	rdb := redis.NewClient(opts)
 	ctx := context.Background()
 	pingCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
@@ -31,11 +37,23 @@ func New(redisURL string) (*Cache, error) {
 	if _, err := rdb.Ping(pingCtx).Result(); err != nil {
 		log.Printf("[cache] WARNING: Redis ping failed at startup (%v); continuing without cache until Redis recovers", err)
 	}
-	return &Cache{rdb: rdb, ctx: ctx}, nil
+	return &Cache{rdb: rdb, ctx: ctx, opTimeout: cacheOpTimeout}, nil
+}
+
+func (c *Cache) timeout() time.Duration {
+	if c.opTimeout > 0 {
+		return c.opTimeout
+	}
+	return cacheOpTimeout
 }
 
 func (c *Cache) Get(key string) ([]byte, bool) {
-	val, err := c.rdb.Get(c.ctx, key).Bytes()
+	if c == nil || c.rdb == nil {
+		return nil, false
+	}
+	ctx, cancel := context.WithTimeout(c.ctx, c.timeout())
+	defer cancel()
+	val, err := c.rdb.Get(ctx, key).Bytes()
 	if err != nil {
 		return nil, false
 	}
@@ -43,7 +61,12 @@ func (c *Cache) Get(key string) ([]byte, bool) {
 }
 
 func (c *Cache) Set(key string, data []byte, ttl time.Duration) {
-	_ = c.rdb.Set(c.ctx, key, data, ttl).Err()
+	if c == nil || c.rdb == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(c.ctx, c.timeout())
+	defer cancel()
+	_ = c.rdb.Set(ctx, key, data, ttl).Err()
 }
 
 func (c *Cache) Close() error {
