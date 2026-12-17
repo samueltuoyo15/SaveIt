@@ -167,31 +167,46 @@ func downloadKind(format string) string {
 // container, so size the limits from the container's memory unless set by env.
 const perProcessMB = 200
 
+func localPOTEnabled() bool {
+	if v := strings.ToLower(strings.TrimSpace(os.Getenv("YTDLP_POT_DISABLED"))); v == "true" || v == "1" || v == "yes" {
+		return false
+	}
+	return strings.TrimSpace(os.Getenv("YTDLP_POT_URL")) == ""
+}
+
+func computeConcurrencyLimits(limitMB int64, potLocal bool) (downloads, info int, lowMemory bool) {
+	if limitMB <= 0 {
+		return 2, 2, false
+	}
+	baseMB := int64(80)
+	if potLocal {
+		// The background bgutil Deno PO-token server uses ~150-160 MB.
+		baseMB += 160
+	}
+	budget := int((limitMB - baseMB) / perProcessMB)
+	if budget < 2 {
+		lowMemory = true
+		budget = 2
+	}
+	if budget > 12 {
+		budget = 12
+	}
+	info = budget / 3
+	if info < 1 {
+		info = 1
+	}
+	downloads = budget - info
+	if downloads < 1 {
+		downloads = 1
+	}
+	return downloads, info, lowMemory
+}
+
 func concurrencyLimits() (downloads, info int) {
 	limitMB := memoryLimitMB()
-	downloads, info = 2, 2
-	if limitMB > 0 {
-		baseMB := int64(80)
-		if v := strings.ToLower(strings.TrimSpace(os.Getenv("YTDLP_POT_DISABLED"))); v != "true" && v != "1" && v != "yes" {
-			// The background bgutil Deno PO-token server uses ~150-160 MB.
-			baseMB += 160
-		}
-		budget := int((limitMB - baseMB) / perProcessMB)
-		if budget < 2 {
-			budget = 2
-			log.Printf("WARNING: only %d MB of memory; YouTube lookups need ~%d MB each. Use at least 512 MB.", limitMB, perProcessMB)
-		}
-		if budget > 12 {
-			budget = 12
-		}
-		info = budget / 3
-		if info < 2 {
-			info = 2
-		}
-		downloads = budget - info
-		if downloads < 3 {
-			downloads = 3
-		}
+	downloads, info, lowMemory := computeConcurrencyLimits(limitMB, localPOTEnabled())
+	if lowMemory {
+		log.Printf("WARNING: only %d MB of memory; YouTube lookups need ~%d MB each. Use at least 512 MB.", limitMB, perProcessMB)
 	}
 	downloads = envInt("MAX_CONCURRENT_DOWNLOADS", downloads)
 	info = envInt("MAX_CONCURRENT_INFO", info)
