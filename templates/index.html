@@ -626,6 +626,7 @@
         }
 
         let currentKind = 'video';
+        const isIOS = /iPhone|iPod|iPad/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 
         function friendlyQuality(fmt) {
             if (fmt.has_photo) {
@@ -649,7 +650,11 @@
                 else if (h >= 480) name = 'Standard';
                 else if (h >= 360) name = 'Low';
                 else if (h > 0) name = 'Lowest';
-                return { name, hint: h > 0 ? h + 'p' : '' };
+                let hint = h > 0 ? h + 'p' : '';
+                if (isIOS && h >= 1440) {
+                    hint += ' · Needs VLC on iOS';
+                }
+                return { name, hint };
             }
             if (fmt.format_id === 'audio-mp3' || fmt.format_id === 'audio-m4a') {
                 return { name: fmt.ext.toUpperCase(), hint: 'Converted · plays anywhere' };
@@ -1179,9 +1184,15 @@
                 return f.has_video;
             });
 
+            let defaultIdx = 0;
+            if (currentKind === 'video' && isIOS) {
+                const iosSafe = list.findIndex(f => (f.height || 0) > 0 && f.height <= 1080);
+                if (iosSafe >= 0) defaultIdx = iosSafe;
+            }
+
             list.forEach((fmt, i) => {
                 const el = document.createElement('label');
-                el.className = 'format-option' + (i === 0 ? ' selected' : '');
+                el.className = 'format-option' + (i === defaultIdx ? ' selected' : '');
                 el.htmlFor = 'fmt-' + i;
 
                 const q = friendlyQuality(fmt);
@@ -1192,7 +1203,7 @@
                 const ext = (fmt.ext || (fmt.has_photo ? 'jpg' : 'mp4')).toUpperCase();
 
                 el.innerHTML = `
-            <input type="radio" name="format" id="fmt-${i}" value="${escHtml(fmt.format_id)}" ${i === 0 ? 'checked' : ''}>
+            <input type="radio" name="format" id="fmt-${i}" value="${escHtml(fmt.format_id)}" ${i === defaultIdx ? 'checked' : ''}>
             <span class="format-res">
               <span class="format-name">${q.name}</span>
               ${q.hint ? `<span class="format-hint">${q.hint}</span>` : ''}
@@ -1210,7 +1221,7 @@
                     if (!activeJob) resetDownloadUI();
                 });
 
-                if (i === 0) selectedFormatID = fmt.format_id;
+                if (i === defaultIdx) selectedFormatID = fmt.format_id;
                 grid.appendChild(el);
             });
             updateClipSizes();
