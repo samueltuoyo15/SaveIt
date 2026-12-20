@@ -364,18 +364,23 @@ func (m *Manager) download(ctx context.Context, j *Job, prefix string) (string, 
 
 	proxyEnabled := ytdlp.ProxyDownloadsEnabled()
 	path, err := m.runYTDLP(ctx, j, prefix, false)
-	if err != nil && proxyEnabled && ctx.Err() == nil {
-		log.Printf("[jobs] %s direct download failed (%v), retrying via download proxy", j.ID, err)
-		cleanup(prefix)
-		j.mu.Lock()
-		j.phase = "downloading"
-		j.part = 0
-		j.dl = 0
-		j.total = 0
-		j.speed = 0
-		j.eta = 0
-		j.mu.Unlock()
-		path, err = m.runYTDLP(ctx, j, prefix, true)
+	if err != nil && proxyEnabled && ctx.Err() == nil && !ytdlp.IsTerminalErr(err) {
+		for attempt := 1; attempt <= 2; attempt++ {
+			log.Printf("[jobs] %s download proxy attempt %d/2 (prev error: %v)", j.ID, attempt, err)
+			cleanup(prefix)
+			j.mu.Lock()
+			j.phase = "downloading"
+			j.part = 0
+			j.dl = 0
+			j.total = 0
+			j.speed = 0
+			j.eta = 0
+			j.mu.Unlock()
+			path, err = m.runYTDLP(ctx, j, prefix, true)
+			if err == nil || ctx.Err() != nil || ytdlp.IsTerminalErr(err) {
+				break
+			}
+		}
 	}
 	if err != nil {
 		return "", err

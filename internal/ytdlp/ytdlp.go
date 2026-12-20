@@ -111,18 +111,50 @@ func execFetchInfo(ctx context.Context, videoURL string, proxy []string) ([]byte
 	return out, nil
 }
 
+// IsTerminalErr reports errors that will not change by switching to another proxy IP.
+func IsTerminalErr(err error) bool {
+	if err == nil {
+		return false
+	}
+	switch err.Error() {
+	case "This video is private.",
+		"This video is age-restricted and can't be downloaded.",
+		"This video is unavailable or has been removed.",
+		"This link format is not supported or the post is private.",
+		"No video was found at this link. It might be a photo post, carousel, or text update.",
+		"That quality is no longer available. Fetch the formats again and pick another.":
+		return true
+	}
+	return false
+}
+
 func FetchInfo(ctx context.Context, videoURL string) ([]byte, error) {
 	proxy := proxyArgs()
-	if len(proxy) > 0 {
-		directCtx, directCancel := context.WithTimeout(ctx, 8*time.Second)
-		out, err := execFetchInfo(directCtx, videoURL, nil)
-		directCancel()
+	if len(proxy) == 0 {
+		return execFetchInfo(ctx, videoURL, nil)
+	}
+	directCtx, directCancel := context.WithTimeout(ctx, 8*time.Second)
+	out, err := execFetchInfo(directCtx, videoURL, nil)
+	directCancel()
+	if err == nil && len(out) > 0 {
+		return out, nil
+	}
+	log.Printf("[yt-dlp] direct info fetch failed (%v), falling back to proxy", err)
+
+	// Rotating residential pools can hand out a flagged exit IP on the first
+	// connection; retrying grabs a fresh IP without failing the whole lookup.
+	const maxProxyAttempts = 3
+	for attempt := 1; attempt <= maxProxyAttempts; attempt++ {
+		out, err = execFetchInfo(ctx, videoURL, proxy)
 		if err == nil && len(out) > 0 {
 			return out, nil
 		}
-		log.Printf("[yt-dlp] direct info fetch failed (%v), falling back to proxy", err)
+		if ctx.Err() != nil || IsTerminalErr(err) || attempt == maxProxyAttempts {
+			break
+		}
+		log.Printf("[yt-dlp] proxy info attempt %d/%d failed (%v), retrying with fresh IP", attempt, maxProxyAttempts, err)
 	}
-	return execFetchInfo(ctx, videoURL, proxy)
+	return nil, err
 }
 
 // DownloadOpts describes one media download job. Section, when set, is a

@@ -1,6 +1,7 @@
 package ytdlp
 
 import (
+	"errors"
 	"slices"
 	"testing"
 )
@@ -139,5 +140,14 @@ func TestDownloadArgsAudioConversion(t *testing.T) {
 	full := DownloadArgs(DownloadOpts{URL: "https://youtu.be/abc", FormatID: "audio-mp3", AudioFormat: "mp3", OutTemplate: "/tmp/out.%(ext)s"})
 	if slices.Contains(full, "--force-keyframes-at-cuts") {
 		t.Fatalf("an unclipped conversion must not ask yt-dlp to re-encode cuts: %v", full)
+	}
+}
+
+func TestIsTerminalErr(t *testing.T) {
+	if IsTerminalErr(errors.New("This platform requires account authentication or is blocking automated requests.")) {
+		t.Fatal("bot check must be retryable on a rotating proxy")
+	}
+	if !IsTerminalErr(errors.New("This video is private.")) {
+		t.Fatal("private video error must be terminal")
 	}
 }
