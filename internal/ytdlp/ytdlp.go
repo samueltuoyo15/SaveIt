@@ -146,7 +146,7 @@ func fetchInfoArgs() []string {
 	return append([]string{
 		"-j",
 		"--skip-download",
-		"--socket-timeout", "8",
+		"--socket-timeout", "10",
 		"--retries", "1",
 		"--extractor-retries", "1",
 	}, commonArgs()...)
@@ -205,7 +205,7 @@ func FetchInfo(ctx context.Context, videoURL string) ([]byte, error) {
 	// instead of letting one hung exit node consume the whole lookup budget.
 	const (
 		maxProxyAttempts  = 3
-		perAttemptTimeout = 14 * time.Second
+		perAttemptTimeout = 25 * time.Second
 	)
 	var out []byte
 	var err error

@@ -107,7 +107,7 @@ func (h *Handler) fetchInfoOnce(url string) ([]byte, error) {
 		close(c.done)
 	}()
 
-	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 
 	select {
