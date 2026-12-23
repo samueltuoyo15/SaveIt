@@ -24,13 +24,20 @@ import (
 )
 
 type Config struct {
-	Token         string
-	APIBase       string                                                   // defaults to https://api.telegram.org
-	PublicBaseURL string                                                   // where /download/file is reachable, for files over 50 MB
-	Lookup        func(url string) (resp []byte, cacheHit bool, err error) // handlers.Handler.Lookup
-	Downloads     Downloads
-	PollEvery     time.Duration // how often progress is checked and edited; default 3s
-	TTL           time.Duration // how long buttons and finished files last; default 10m
+	Token           string
+	APIBase         string                                                   // defaults to https://api.telegram.org
+	PublicBaseURL   string                                                   // where /download/file is reachable, for files over 50 MB
+	Lookup          func(url string) (resp []byte, cacheHit bool, err error) // handlers.Handler.Lookup
+	Downloads       Downloads
+	DailyDeliveries func(chatID int64) int64 // increments and returns today's delivery count for a chat; nil uses in-memory fallback
+	PollEvery       time.Duration            // how often progress is checked and edited; default 3s
+	TTL             time.Duration            // how long buttons and finished files last; default 10m
+	TipDelay        time.Duration            // wait before sending the support note after delivery; default 200s
+}
+
+type dailyCount struct {
+	day   string
+	count int64
 }
 
 type Bot struct {
@@ -41,6 +48,7 @@ type Bot struct {
 	offers  map[string]*offer            // button key -> the lookup it belongs to
 	busy    map[int64]context.CancelFunc // chats with a lookup or download running
 	pending map[int64]pendingClip        // chats that owe us a clip time range
+	daily   map[int64]dailyCount         // in-memory fallback for per-chat daily delivery counts
 }
 
 // offer is one lookup's buttons. callback_data is capped at 64 bytes, too
@@ -73,6 +81,9 @@ func New(cfg Config) *Bot {
 	if cfg.TTL <= 0 {
 		cfg.TTL = 10 * time.Minute
 	}
+	if cfg.TipDelay <= 0 {
+		cfg.TipDelay = 200 * time.Second
+	}
 	cfg.PublicBaseURL = strings.TrimRight(cfg.PublicBaseURL, "/")
 	return &Bot{
 		cfg:     cfg,
@@ -80,6 +91,7 @@ func New(cfg Config) *Bot {
 		offers:  map[string]*offer{},
 		busy:    map[int64]context.CancelFunc{},
 		pending: map[int64]pendingClip{},
+		daily:   map[int64]dailyCount{},
 	}
 }
 
@@ -659,6 +671,7 @@ func (b *Bot) deliver(ctx context.Context, chatID, msgID int64, jobID, title str
 	switch how {
 	case sendLink:
 		_ = b.api.edit(ctx, chatID, msgID, tooBigText+linkText, nil)
+		b.scheduleTip(ctx, chatID)
 		return
 	case tooBig:
 		_ = b.api.edit(ctx, chatID, msgID, tooBigText+" Download it on the SaveIt website instead.", nil)
@@ -690,6 +703,54 @@ func (b *Bot) deliver(ctx context.Context, chatID, msgID int64, jobID, title str
 		return
 	}
 	_ = b.api.edit(ctx, chatID, msgID, "Sent.", nil)
+	b.scheduleTip(ctx, chatID)
+}
+
+const tipText = "Enjoy your download!\n\nSaveIt is free and ad-free, kept running by one person. I'm trying to hit my ₦100,000 goal for the project before the year ends, and even the smallest amount helps keep the servers and proxies alive. No pressure at all.\n\nhttps://myhappr.com/samueltuoyo/saveit"
+
+// scheduleTip sends a delayed support note after the 1st and 3rd completed
+// deliveries for a chat each UTC day (at most 2 times per day, never back-to-back).
+func (b *Bot) scheduleTip(ctx context.Context, chatID int64) {
+	n := b.nextDailyDelivery(chatID)
+	if n != 1 && n != 3 {
+		return
+	}
+	delay := b.cfg.TipDelay
+	go func() {
+		t := time.NewTimer(delay)
+		defer t.Stop()
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+		if _, err := b.api.send(ctx, chatID, tipText, nil); err != nil && ctx.Err() == nil {
+			log.Printf("[telegram] tip send failed chat=%d: %v", chatID, err)
+		}
+	}()
+}
+
+func (b *Bot) nextDailyDelivery(chatID int64) int64 {
+	if b.cfg.DailyDeliveries != nil {
+		if n := b.cfg.DailyDeliveries(chatID); n > 0 {
+			return n
+		}
+	}
+	today := time.Now().UTC().Format("2006-01-02")
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for id, dc := range b.daily {
+		if dc.day != today {
+			delete(b.daily, id)
+		}
+	}
+	dc := b.daily[chatID]
+	if dc.day != today {
+		dc = dailyCount{day: today}
+	}
+	dc.count++
+	b.daily[chatID] = dc
+	return dc.count
 }
 
 func progressText(s jobs.Snapshot, isGIF bool) string {

@@ -133,19 +133,29 @@ func FetchInfo(ctx context.Context, videoURL string) ([]byte, error) {
 	if len(proxy) == 0 {
 		return execFetchInfo(ctx, videoURL, nil)
 	}
-	directCtx, directCancel := context.WithTimeout(ctx, 8*time.Second)
-	out, err := execFetchInfo(directCtx, videoURL, nil)
-	directCancel()
-	if err == nil && len(out) > 0 {
-		return out, nil
+	if !IsYouTubeURL(videoURL) {
+		directCtx, directCancel := context.WithTimeout(ctx, 8*time.Second)
+		out, err := execFetchInfo(directCtx, videoURL, nil)
+		directCancel()
+		if err == nil && len(out) > 0 {
+			return out, nil
+		}
+		log.Printf("[yt-dlp] direct info fetch failed (%v), falling back to proxy", err)
 	}
-	log.Printf("[yt-dlp] direct info fetch failed (%v), falling back to proxy", err)
 
-	// Rotating residential pools can hand out a flagged exit IP on the first
-	// connection; retrying grabs a fresh IP without failing the whole lookup.
-	const maxProxyAttempts = 3
+	// Rotating residential pools can hand out a flagged or stalled exit IP;
+	// capping each attempt lets us fail fast and rotate to a fresh IP instead
+	// of letting one hung exit node consume the whole lookup budget.
+	const (
+		maxProxyAttempts  = 3
+		perAttemptTimeout = 14 * time.Second
+	)
+	var out []byte
+	var err error
 	for attempt := 1; attempt <= maxProxyAttempts; attempt++ {
-		out, err = execFetchInfo(ctx, videoURL, proxy)
+		attemptCtx, attemptCancel := context.WithTimeout(ctx, perAttemptTimeout)
+		out, err = execFetchInfo(attemptCtx, videoURL, proxy)
+		attemptCancel()
 		if err == nil && len(out) > 0 {
 			return out, nil
 		}
@@ -256,6 +266,10 @@ func CleanError(line string) string {
 		return "This video is age-restricted and can't be downloaded."
 	case strings.Contains(lower, "requested format is not available"):
 		return "That quality is no longer available. Fetch the formats again and pick another."
+	case strings.Contains(lower, "unable to connect to proxy"), strings.Contains(lower, "tunnel connection failed"), strings.Contains(lower, "proxyerror"):
+		return "Connection to the download server dropped. Please try again."
+	case strings.Contains(lower, "ffmpeg exited with code"):
+		return "Download stream was interrupted. Please try again."
 	case strings.Contains(lower, "unavailable"), strings.Contains(lower, "removed"), strings.Contains(lower, "404"):
 		return "This video is unavailable or has been removed."
 	}

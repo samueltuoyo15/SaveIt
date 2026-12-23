@@ -69,6 +69,26 @@ func (c *Cache) Set(key string, data []byte, ttl time.Duration) {
 	_ = c.rdb.Set(ctx, key, data, ttl).Err()
 }
 
+// IncrDailyCount increments a per-chat counter for the current UTC day and
+// returns the new count starting at 1. Returns 0 if Redis is unavailable.
+func (c *Cache) IncrDailyCount(prefix string, id int64) int64 {
+	if c == nil || c.rdb == nil {
+		return 0
+	}
+	day := time.Now().UTC().Format("2006-01-02")
+	key := prefix + ":" + day + ":" + strconv.FormatInt(id, 10)
+	ctx, cancel := context.WithTimeout(c.ctx, c.timeout())
+	defer cancel()
+	n, err := c.rdb.Incr(ctx, key).Result()
+	if err != nil {
+		return 0
+	}
+	if n == 1 {
+		_ = c.rdb.Expire(ctx, key, 25*time.Hour).Err()
+	}
+	return n
+}
+
 func (c *Cache) Close() error {
 	return c.rdb.Close()
 }

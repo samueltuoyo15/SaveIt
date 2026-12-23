@@ -72,7 +72,10 @@ func main() {
 			PublicBaseURL: os.Getenv("PUBLIC_BASE_URL"),
 			Lookup:        h.Lookup,
 			Downloads:     telegram.Jobs(jobManager),
-			TTL:           downloadTTL,
+			DailyDeliveries: func(chatID int64) int64 {
+				return redisCache.IncrDailyCount("saveit:tg:tip", chatID)
+			},
+			TTL: downloadTTL,
 		})
 		go bot.Run(context.Background())
 	}

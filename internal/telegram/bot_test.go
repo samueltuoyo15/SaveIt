@@ -908,3 +908,58 @@ func TestPhotoOfferHidesClipButton(t *testing.T) {
 		t.Fatalf("photo offer missing Photo 1 button: %s", offer.params["reply_markup"])
 	}
 }
+
+func TestTipSentOnFirstAndThirdDownloadOnly(t *testing.T) {
+	api := newFakeAPI(t)
+	dl := &fakeDownloads{script: []Download{finished(t, "clip.mp4", []byte("mp4"))}}
+	startBot(t, api, Config{
+		Downloads: dl,
+		PollEvery: 10 * time.Millisecond,
+		TipDelay:  20 * time.Millisecond,
+	})
+
+	tipCount := func() int {
+		api.mu.Lock()
+		defer api.mu.Unlock()
+		n := 0
+		for _, c := range api.calls {
+			if c.method == "sendMessage" && c.params["text"] == tipText {
+				n++
+			}
+		}
+		return n
+	}
+
+	deliverOnce := func(wantUploads int) {
+		api.push(privateText(42, "https://youtu.be/aqz-KE-bpKQ"))
+		waitUntil(t, func() bool {
+			return api.lastEdit().params["text"] == "Big Buck Bunny"
+		})
+		btn := buttonFor(t, api.lastEdit(), "1080p")
+		api.push(tap(42, btn))
+		waitUntil(t, func() bool { return api.count("sendVideo") == wantUploads })
+		waitUntil(t, func() bool { return api.lastEdit().params["text"] == "Sent." })
+	}
+
+	// 1st download -> sends tip after TipDelay
+	deliverOnce(1)
+	waitUntil(t, func() bool { return tipCount() == 1 })
+
+	// 2nd download -> no tip
+	deliverOnce(2)
+	time.Sleep(60 * time.Millisecond)
+	if got := tipCount(); got != 1 {
+		t.Fatalf("after 2nd download, tipCount = %d, want 1", got)
+	}
+
+	// 3rd download -> sends tip (2nd and final tip for the day)
+	deliverOnce(3)
+	waitUntil(t, func() bool { return tipCount() == 2 })
+
+	// 4th download -> no tip
+	deliverOnce(4)
+	time.Sleep(60 * time.Millisecond)
+	if got := tipCount(); got != 2 {
+		t.Fatalf("after 4th download, tipCount = %d, want 2", got)
+	}
+}

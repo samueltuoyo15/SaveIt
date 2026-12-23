@@ -147,6 +147,20 @@ func TestIsTerminalErr(t *testing.T) {
 	if IsTerminalErr(errors.New("This platform requires account authentication or is blocking automated requests.")) {
 		t.Fatal("bot check must be retryable on a rotating proxy")
 	}
+	proxyMsg := CleanError("ERROR: Got error: ('Unable to connect to proxy', OSError('Tunnel connection failed: 502 Bad Gateway')). Giving up after 5 retries")
+	if proxyMsg != "Connection to the download server dropped. Please try again." {
+		t.Fatalf("unexpected cleaned proxy error: %q", proxyMsg)
+	}
+	if IsTerminalErr(errors.New(proxyMsg)) {
+		t.Fatal("proxy tunnel drop must be retryable on a rotating proxy")
+	}
+	ffmpegMsg := CleanError("ERROR: ffmpeg exited with code 8")
+	if ffmpegMsg != "Download stream was interrupted. Please try again." {
+		t.Fatalf("unexpected cleaned ffmpeg error: %q", ffmpegMsg)
+	}
+	if IsTerminalErr(errors.New(ffmpegMsg)) {
+		t.Fatal("interrupted ffmpeg stream must be retryable")
+	}
 	if !IsTerminalErr(errors.New("This video is private.")) {
 		t.Fatal("private video error must be terminal")
 	}

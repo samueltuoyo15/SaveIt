@@ -363,22 +363,31 @@ func (m *Manager) download(ctx context.Context, j *Job, prefix string) (string, 
 	}
 
 	proxyEnabled := ytdlp.ProxyDownloadsEnabled()
-	path, err := m.runYTDLP(ctx, j, prefix, false)
-	if err != nil && proxyEnabled && ctx.Err() == nil && !ytdlp.IsTerminalErr(err) {
-		for attempt := 1; attempt <= 2; attempt++ {
-			log.Printf("[jobs] %s download proxy attempt %d/2 (prev error: %v)", j.ID, attempt, err)
-			cleanup(prefix)
-			j.mu.Lock()
-			j.phase = "downloading"
-			j.part = 0
-			j.dl = 0
-			j.total = 0
-			j.speed = 0
-			j.eta = 0
-			j.mu.Unlock()
+	var path string
+	var err error
+	if proxyEnabled && ytdlp.IsYouTubeURL(j.url) {
+		const maxAttempts = 4
+		for attempt := 1; attempt <= maxAttempts; attempt++ {
+			if attempt > 1 {
+				log.Printf("[jobs] %s youtube proxy attempt %d/%d (prev error: %v)", j.ID, attempt, maxAttempts, err)
+				resetAttempt(j, prefix)
+			}
 			path, err = m.runYTDLP(ctx, j, prefix, true)
 			if err == nil || ctx.Err() != nil || ytdlp.IsTerminalErr(err) {
 				break
+			}
+		}
+	} else {
+		path, err = m.runYTDLP(ctx, j, prefix, false)
+		if err != nil && proxyEnabled && ctx.Err() == nil && !ytdlp.IsTerminalErr(err) {
+			const maxAttempts = 3
+			for attempt := 1; attempt <= maxAttempts; attempt++ {
+				log.Printf("[jobs] %s download proxy attempt %d/%d (prev error: %v)", j.ID, attempt, maxAttempts, err)
+				resetAttempt(j, prefix)
+				path, err = m.runYTDLP(ctx, j, prefix, true)
+				if err == nil || ctx.Err() != nil || ytdlp.IsTerminalErr(err) {
+					break
+				}
 			}
 		}
 	}
@@ -389,6 +398,18 @@ func (m *Manager) download(ctx context.Context, j *Job, prefix string) (string, 
 		return m.convertToGIF(ctx, j, prefix, path)
 	}
 	return path, nil
+}
+
+func resetAttempt(j *Job, prefix string) {
+	cleanup(prefix)
+	j.mu.Lock()
+	j.phase = "downloading"
+	j.part = 0
+	j.dl = 0
+	j.total = 0
+	j.speed = 0
+	j.eta = 0
+	j.mu.Unlock()
 }
 
 // convertToGIF encodes a clipped video into a looped GIF with a two-pass
