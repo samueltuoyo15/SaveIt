@@ -3,6 +3,7 @@ package ytdlp
 import (
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -163,5 +164,34 @@ func TestIsTerminalErr(t *testing.T) {
 	}
 	if !IsTerminalErr(errors.New("This video is private.")) {
 		t.Fatal("private video error must be terminal")
+	}
+}
+
+func TestStickyProxyURLAndFallback(t *testing.T) {
+	raw := "http://user1:pass1@thehub.proxy-cheap.com:8080"
+	s1 := StickyProxyURL(raw)
+	s2 := StickyProxyURL(raw)
+	if !strings.Contains(s1, ":pass1_session-") || !strings.Contains(s1, "_ttl-10@thehub.proxy-cheap.com:8080") {
+		t.Fatalf("unexpected sticky proxy URL: %q", s1)
+	}
+	if s1 == s2 {
+		t.Fatalf("expected distinct session IDs across calls, got %q", s1)
+	}
+	if got := StickyProxyURL(s1); got != s1 {
+		t.Fatalf("already-sticky URL must stay unchanged: got %q want %q", got, s1)
+	}
+	static := "http://u:p@31.133.93.140:41811"
+	if got := StickyProxyURL(static); got != static {
+		t.Fatalf("non-proxy-cheap URL must stay unchanged: got %q", got)
+	}
+
+	t.Setenv("YTDLP_PROXY_URL", raw)
+	t.Setenv("YTDLP_DOWNLOAD_PROXY_URL", static)
+	if got := DownloadProxyURL(); got != static {
+		t.Fatalf("DownloadProxyURL = %q, want static %q", got, static)
+	}
+	fb := FallbackProxyURL()
+	if !strings.Contains(fb, "_session-") || !strings.Contains(fb, "_ttl-10@thehub.proxy-cheap.com:8080") {
+		t.Fatalf("FallbackProxyURL = %q, want sticky proxy-cheap URL", fb)
 	}
 }

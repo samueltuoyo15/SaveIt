@@ -3,8 +3,11 @@ package ytdlp
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"errors"
+	"fmt"
 	"log"
+	"math/big"
 	"net/url"
 	"os"
 	"os/exec"
@@ -47,29 +50,84 @@ func commonArgs() []string {
 	)
 }
 
-func proxyArgs() []string {
+func primaryProxyURL() string {
 	if p := strings.TrimSpace(os.Getenv("YTDLP_PROXY_URL")); p != "" {
-		return []string{"--proxy", p}
+		return p
 	}
 	if p := strings.TrimSpace(os.Getenv("DATAIMPULSE_PROXY_URL")); p != "" {
-		return []string{"--proxy", p}
+		return p
+	}
+	return ""
+}
+
+// StickyProxyURL pins a Proxy-Cheap rotating gateway URL to a fresh 10-minute
+// sticky session so all requests in a single yt-dlp/ffmpeg run share one IP.
+// Non-Proxy-Cheap URLs or URLs that already carry a session are returned as-is.
+func StickyProxyURL(rawProxy string) string {
+	if rawProxy == "" {
+		return ""
+	}
+	u, err := url.Parse(rawProxy)
+	if err != nil || u.User == nil {
+		return rawProxy
+	}
+	host := strings.ToLower(u.Hostname())
+	if host != "proxy-cheap.com" && !strings.HasSuffix(host, ".proxy-cheap.com") {
+		return rawProxy
+	}
+	pass, hasPass := u.User.Password()
+	if !hasPass || strings.Contains(pass, "_session-") {
+		return rawProxy
+	}
+	n, err := rand.Int(rand.Reader, big.NewInt(90000000))
+	if err != nil {
+		return rawProxy
+	}
+	sessionID := 10000000 + n.Int64()
+	u.User = url.UserPassword(u.User.Username(), fmt.Sprintf("%s_session-%d_ttl-10", pass, sessionID))
+	return u.String()
+}
+
+func proxyArgs() []string {
+	if p := primaryProxyURL(); p != "" {
+		return []string{"--proxy", StickyProxyURL(p)}
 	}
 	return nil
 }
 
-func downloadProxyArgs() []string {
+// DownloadProxyURL returns the primary proxy for media downloads, preferring
+// YTDLP_DOWNLOAD_PROXY_URL (unmetered static ISP) when configured.
+func DownloadProxyURL() string {
 	if p := strings.TrimSpace(os.Getenv("YTDLP_DOWNLOAD_PROXY_URL")); p != "" {
-		return []string{"--proxy", p}
+		return StickyProxyURL(p)
 	}
 	if strings.ToLower(strings.TrimSpace(os.Getenv("YTDLP_PROXY_DOWNLOADS"))) == "true" {
-		return proxyArgs()
+		return StickyProxyURL(primaryProxyURL())
+	}
+	return ""
+}
+
+// FallbackProxyURL returns a fresh sticky rotating proxy URL when a separate
+// static YTDLP_DOWNLOAD_PROXY_URL is configured alongside YTDLP_PROXY_URL.
+func FallbackProxyURL() string {
+	dl := strings.TrimSpace(os.Getenv("YTDLP_DOWNLOAD_PROXY_URL"))
+	rot := primaryProxyURL()
+	if dl == "" || rot == "" || dl == rot {
+		return ""
+	}
+	return StickyProxyURL(rot)
+}
+
+func downloadProxyArgs() []string {
+	if p := DownloadProxyURL(); p != "" {
+		return []string{"--proxy", p}
 	}
 	return nil
 }
 
 // ProxyDownloadsEnabled reports whether media downloads can fall back to a proxy.
 func ProxyDownloadsEnabled() bool {
-	return len(downloadProxyArgs()) > 0
+	return DownloadProxyURL() != ""
 }
 
 // IsYouTubeURL reports whether rawURL points to YouTube (which blocks
@@ -129,8 +187,7 @@ func IsTerminalErr(err error) bool {
 }
 
 func FetchInfo(ctx context.Context, videoURL string) ([]byte, error) {
-	proxy := proxyArgs()
-	if len(proxy) == 0 {
+	if primaryProxyURL() == "" {
 		return execFetchInfo(ctx, videoURL, nil)
 	}
 	if !IsYouTubeURL(videoURL) {
@@ -144,8 +201,8 @@ func FetchInfo(ctx context.Context, videoURL string) ([]byte, error) {
 	}
 
 	// Rotating residential pools can hand out a flagged or stalled exit IP;
-	// capping each attempt lets us fail fast and rotate to a fresh IP instead
-	// of letting one hung exit node consume the whole lookup budget.
+	// capping each attempt lets us fail fast and rotate to a fresh sticky IP
+	// instead of letting one hung exit node consume the whole lookup budget.
 	const (
 		maxProxyAttempts  = 3
 		perAttemptTimeout = 14 * time.Second
@@ -154,7 +211,7 @@ func FetchInfo(ctx context.Context, videoURL string) ([]byte, error) {
 	var err error
 	for attempt := 1; attempt <= maxProxyAttempts; attempt++ {
 		attemptCtx, attemptCancel := context.WithTimeout(ctx, perAttemptTimeout)
-		out, err = execFetchInfo(attemptCtx, videoURL, proxy)
+		out, err = execFetchInfo(attemptCtx, videoURL, proxyArgs())
 		attemptCancel()
 		if err == nil && len(out) > 0 {
 			return out, nil
@@ -179,6 +236,7 @@ type DownloadOpts struct {
 	Section     string
 	AudioFormat string
 	UseProxy    bool
+	ProxyURL    string // explicit proxy override; when empty and UseProxy is true, uses DownloadProxyURL()
 }
 
 // DownloadArgs builds the yt-dlp arguments for a background download job.
@@ -216,7 +274,9 @@ func DownloadArgs(o DownloadOpts) []string {
 		args = append(args, "--merge-output-format", "mp4")
 	}
 	args = append(args, commonArgs()...)
-	if o.UseProxy {
+	if o.ProxyURL != "" {
+		args = append(args, "--proxy", o.ProxyURL)
+	} else if o.UseProxy {
 		args = append(args, downloadProxyArgs()...)
 	}
 	return append(args, "--", o.URL)

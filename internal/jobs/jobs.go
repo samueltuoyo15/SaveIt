@@ -368,23 +368,33 @@ func (m *Manager) download(ctx context.Context, j *Job, prefix string) (string, 
 	if proxyEnabled && ytdlp.IsYouTubeURL(j.url) {
 		const maxAttempts = 4
 		for attempt := 1; attempt <= maxAttempts; attempt++ {
+			proxyURL := ytdlp.DownloadProxyURL()
 			if attempt > 1 {
+				if fb := ytdlp.FallbackProxyURL(); fb != "" {
+					proxyURL = fb
+				}
 				log.Printf("[jobs] %s youtube proxy attempt %d/%d (prev error: %v)", j.ID, attempt, maxAttempts, err)
 				resetAttempt(j, prefix)
 			}
-			path, err = m.runYTDLP(ctx, j, prefix, true)
+			path, err = m.runYTDLP(ctx, j, prefix, proxyURL)
 			if err == nil || ctx.Err() != nil || ytdlp.IsTerminalErr(err) {
 				break
 			}
 		}
 	} else {
-		path, err = m.runYTDLP(ctx, j, prefix, false)
+		path, err = m.runYTDLP(ctx, j, prefix, "")
 		if err != nil && proxyEnabled && ctx.Err() == nil && !ytdlp.IsTerminalErr(err) {
 			const maxAttempts = 3
 			for attempt := 1; attempt <= maxAttempts; attempt++ {
+				proxyURL := ytdlp.DownloadProxyURL()
+				if attempt > 1 {
+					if fb := ytdlp.FallbackProxyURL(); fb != "" {
+						proxyURL = fb
+					}
+				}
 				log.Printf("[jobs] %s download proxy attempt %d/%d (prev error: %v)", j.ID, attempt, maxAttempts, err)
 				resetAttempt(j, prefix)
-				path, err = m.runYTDLP(ctx, j, prefix, true)
+				path, err = m.runYTDLP(ctx, j, prefix, proxyURL)
 				if err == nil || ctx.Err() != nil || ytdlp.IsTerminalErr(err) {
 					break
 				}
@@ -454,7 +464,7 @@ func (m *Manager) convertToGIF(ctx context.Context, j *Job, prefix, srcPath stri
 	return gifPath, nil
 }
 
-func (m *Manager) runYTDLP(ctx context.Context, j *Job, prefix string, useProxy bool) (string, error) {
+func (m *Manager) runYTDLP(ctx context.Context, j *Job, prefix, proxyURL string) (string, error) {
 	formatID := j.format
 	if j.clip.GIF {
 		// GIFs have no audio, so skip the separate audio stream and merge step.
@@ -465,7 +475,7 @@ func (m *Manager) runYTDLP(ctx context.Context, j *Job, prefix string, useProxy 
 		FormatID:    formatID,
 		OutTemplate: prefix + ".%(ext)s",
 		Section:     j.clip.Section(),
-		UseProxy:    useProxy,
+		ProxyURL:    proxyURL,
 	}
 	// Converted audio formats carry no yt-dlp stream id: fetch the best audio
 	// stream and let ffmpeg produce the mp3 or m4a file.
