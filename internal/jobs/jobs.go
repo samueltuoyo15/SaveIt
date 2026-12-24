@@ -366,7 +366,7 @@ func (m *Manager) download(ctx context.Context, j *Job, prefix string) (string, 
 	var path string
 	var err error
 	if proxyEnabled && ytdlp.IsYouTubeURL(j.url) {
-		const maxAttempts = 4
+		const maxAttempts = 5
 		for attempt := 1; attempt <= maxAttempts; attempt++ {
 			proxyURL := ytdlp.DownloadProxyURL()
 			if attempt > 1 {
@@ -465,6 +465,13 @@ func (m *Manager) convertToGIF(ctx context.Context, j *Job, prefix, srcPath stri
 }
 
 func (m *Manager) runYTDLP(ctx context.Context, j *Job, prefix, proxyURL string) (string, error) {
+	localProxy := ""
+	if proxyURL != "" {
+		var closeBridge func()
+		localProxy, closeBridge = ytdlp.StartProxyBridge(proxyURL)
+		defer closeBridge()
+	}
+
 	formatID := j.format
 	if j.clip.GIF {
 		// GIFs have no audio, so skip the separate audio stream and merge step.
@@ -475,7 +482,7 @@ func (m *Manager) runYTDLP(ctx context.Context, j *Job, prefix, proxyURL string)
 		FormatID:    formatID,
 		OutTemplate: prefix + ".%(ext)s",
 		Section:     j.clip.Section(),
-		ProxyURL:    proxyURL,
+		ProxyURL:    localProxy,
 	}
 	// Converted audio formats carry no yt-dlp stream id: fetch the best audio
 	// stream and let ffmpeg produce the mp3 or m4a file.
@@ -487,25 +494,50 @@ func (m *Manager) runYTDLP(ctx context.Context, j *Job, prefix, proxyURL string)
 }
 
 // downloadSubtitle fetches one caption track. Captions are tiny, but YouTube
-// still gates them with the same bot checks as metadata, so a failed direct
-// attempt is retried through the proxy when one is configured.
+// still gates them with the same bot checks as metadata, so YouTube skips the
+// direct attempt and other sites retry through the proxy on failure.
 func (m *Manager) downloadSubtitle(ctx context.Context, j *Job, prefix, lang string, auto bool) (string, error) {
 	j.mu.Lock()
 	j.phase = "downloading"
 	j.mu.Unlock()
 
-	args := func(useProxy bool) []string {
-		return ytdlp.SubtitleArgs(j.url, lang, auto, prefix+".%(ext)s", useProxy)
-	}
 	find := func() (string, error) { return findSubtitle(prefix, lang) }
-	path, err := m.runProcess(ctx, j, args(false), find)
-	if err == nil || ctx.Err() != nil || !ytdlp.ProxyDownloadsEnabled() {
-		return path, err
+	runSub := func(proxyURL string) (string, error) {
+		base := ytdlp.SubtitleArgs(j.url, lang, auto, prefix+".%(ext)s", false)
+		if proxyURL != "" {
+			localProxy, closeBridge := ytdlp.StartProxyBridge(proxyURL)
+			defer closeBridge()
+			// Insert --proxy right before the trailing "-- <url>" arguments.
+			n := len(base)
+			withProxy := append([]string{}, base[:n-2]...)
+			withProxy = append(withProxy, "--proxy", localProxy)
+			withProxy = append(withProxy, base[n-2:]...)
+			base = withProxy
+		}
+		return m.runProcess(ctx, j, base, find)
 	}
 
-	log.Printf("[jobs] %s captions failed (%v), retrying via proxy", j.ID, err)
-	cleanup(prefix)
-	return m.runProcess(ctx, j, args(true), find)
+	if !ytdlp.ProxyDownloadsEnabled() {
+		return runSub("")
+	}
+	if !ytdlp.IsYouTubeURL(j.url) {
+		path, err := runSub("")
+		if err == nil || ctx.Err() != nil || ytdlp.IsTerminalErr(err) {
+			return path, err
+		}
+		log.Printf("[jobs] %s captions failed (%v), retrying via proxy", j.ID, err)
+		cleanup(prefix)
+	}
+
+	path, err := runSub(ytdlp.DownloadProxyURL())
+	if err != nil && ctx.Err() == nil && !ytdlp.IsTerminalErr(err) {
+		if fb := ytdlp.FallbackProxyURL(); fb != "" {
+			log.Printf("[jobs] %s captions static proxy failed (%v), retrying via rotating proxy", j.ID, err)
+			cleanup(prefix)
+			path, err = runSub(fb)
+		}
+	}
+	return path, err
 }
 
 // runProcess runs one yt-dlp command, feeds its progress lines into the job

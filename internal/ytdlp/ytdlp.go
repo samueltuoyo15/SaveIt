@@ -88,9 +88,14 @@ func StickyProxyURL(rawProxy string) string {
 	return u.String()
 }
 
+// PrimaryProxyURL returns a fresh sticky URL for the primary lookup proxy.
+func PrimaryProxyURL() string {
+	return StickyProxyURL(primaryProxyURL())
+}
+
 func proxyArgs() []string {
-	if p := primaryProxyURL(); p != "" {
-		return []string{"--proxy", StickyProxyURL(p)}
+	if p := PrimaryProxyURL(); p != "" {
+		return []string{"--proxy", p}
 	}
 	return nil
 }
@@ -152,8 +157,13 @@ func fetchInfoArgs() []string {
 	}, commonArgs()...)
 }
 
-func execFetchInfo(ctx context.Context, videoURL string, proxy []string) ([]byte, error) {
-	args := append(fetchInfoArgs(), proxy...)
+func execFetchInfo(ctx context.Context, videoURL, proxyURL string) ([]byte, error) {
+	args := fetchInfoArgs()
+	if proxyURL != "" {
+		localProxy, closeBridge := StartProxyBridge(proxyURL)
+		defer closeBridge()
+		args = append(args, "--proxy", localProxy)
+	}
 	args = append(args, "--", videoURL)
 	cmd := exec.CommandContext(ctx, "yt-dlp", args...)
 	utils.KillGroup(cmd)
@@ -177,6 +187,7 @@ func IsTerminalErr(err error) bool {
 	switch err.Error() {
 	case "This video is private.",
 		"This video is age-restricted and can't be downloaded.",
+		"This post is restricted or not available in all regions.",
 		"This video is unavailable or has been removed.",
 		"This link format is not supported or the post is private.",
 		"No video was found at this link. It might be a photo post, carousel, or text update.",
@@ -187,17 +198,40 @@ func IsTerminalErr(err error) bool {
 }
 
 func FetchInfo(ctx context.Context, videoURL string) ([]byte, error) {
-	if primaryProxyURL() == "" {
-		return execFetchInfo(ctx, videoURL, nil)
+	rotBase := primaryProxyURL()
+	staticBase := strings.TrimSpace(os.Getenv("YTDLP_DOWNLOAD_PROXY_URL"))
+	if rotBase == "" && staticBase == "" {
+		return execFetchInfo(ctx, videoURL, "")
 	}
-	if !IsYouTubeURL(videoURL) {
+
+	if IsYouTubeURL(videoURL) {
+		if staticBase != "" && staticBase != rotBase {
+			staticCtx, staticCancel := context.WithTimeout(ctx, 16*time.Second)
+			out, err := execFetchInfo(staticCtx, videoURL, StickyProxyURL(staticBase))
+			staticCancel()
+			if err == nil && len(out) > 0 {
+				return out, nil
+			}
+			if ctx.Err() != nil || IsTerminalErr(err) || rotBase == "" {
+				return nil, err
+			}
+			log.Printf("[yt-dlp] static proxy info fetch failed (%v), falling back to rotating proxy", err)
+		}
+	} else {
 		directCtx, directCancel := context.WithTimeout(ctx, 8*time.Second)
-		out, err := execFetchInfo(directCtx, videoURL, nil)
+		out, err := execFetchInfo(directCtx, videoURL, "")
 		directCancel()
 		if err == nil && len(out) > 0 {
 			return out, nil
 		}
+		if ctx.Err() != nil || IsTerminalErr(err) {
+			return nil, err
+		}
 		log.Printf("[yt-dlp] direct info fetch failed (%v), falling back to proxy", err)
+	}
+
+	if rotBase == "" {
+		rotBase = staticBase
 	}
 
 	// Rotating residential pools can hand out a flagged or stalled exit IP;
@@ -211,7 +245,7 @@ func FetchInfo(ctx context.Context, videoURL string) ([]byte, error) {
 	var err error
 	for attempt := 1; attempt <= maxProxyAttempts; attempt++ {
 		attemptCtx, attemptCancel := context.WithTimeout(ctx, perAttemptTimeout)
-		out, err = execFetchInfo(attemptCtx, videoURL, proxyArgs())
+		out, err = execFetchInfo(attemptCtx, videoURL, StickyProxyURL(rotBase))
 		attemptCancel()
 		if err == nil && len(out) > 0 {
 			return out, nil
@@ -324,6 +358,8 @@ func CleanError(line string) string {
 		return "This video is private."
 	case strings.Contains(lower, "age-restricted"), strings.Contains(lower, "confirm your age"):
 		return "This video is age-restricted and can't be downloaded."
+	case strings.Contains(lower, "content isn't available"), strings.Contains(lower, "certain audiences"):
+		return "This post is restricted or not available in all regions."
 	case strings.Contains(lower, "requested format is not available"):
 		return "That quality is no longer available. Fetch the formats again and pick another."
 	case strings.Contains(lower, "unable to connect to proxy"), strings.Contains(lower, "tunnel connection failed"), strings.Contains(lower, "proxyerror"):
