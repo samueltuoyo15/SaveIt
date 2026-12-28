@@ -70,7 +70,7 @@ func (h *Handler) Lookup(url string) (resp []byte, cacheHit bool, err error) {
 	// Only successful results are cached, so a failed fetch is retried next time.
 	// Bump the version whenever the response shape or format selection changes,
 	// so stale cached results are not served after a deploy.
-	cacheKey := "info:v10:" + url
+	cacheKey := "info:v11:" + url
 	if cached, ok := h.Cache.Get(cacheKey); ok {
 		return cached, true, nil
 	}
@@ -150,6 +150,7 @@ func (h *Handler) fetchInfoOnce(url string) ([]byte, error) {
 		c.err = errNoFormats
 		return nil, c.err
 	}
+	h.cachePreview(url, info.URL, raw)
 	c.resp, c.err = json.Marshal(info)
 	return c.resp, c.err
 }

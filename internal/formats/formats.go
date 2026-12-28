@@ -56,6 +56,7 @@ type Format struct {
 	FormatID       string `json:"format_id"`
 	Label          string `json:"label"`
 	Ext            string `json:"ext"`
+	Width          int    `json:"width,omitempty"`
 	Height         int    `json:"height"`
 	Filesize       int64  `json:"filesize"`
 	FilesizeApprox bool   `json:"filesize_approx"`
@@ -85,6 +86,15 @@ type VideoInfo struct {
 	Subtitles  []Subtitle `json:"subtitles,omitempty"`
 	IsGallery  bool       `json:"is_gallery,omitempty"`
 	PhotoCount int        `json:"photo_count,omitempty"`
+}
+
+// resHeight returns the standard resolution tier (short edge when portrait,
+// so 1080x1920 vertical videos label as 1080p rather than 1920p/2K).
+func resHeight(width, height int) int {
+	if width > 0 && height > 0 && width < height {
+		return width
+	}
+	return height
 }
 
 func hasVideo(f rawFormat) bool {
@@ -474,13 +484,13 @@ func ParseInfo(data []byte) (*VideoInfo, error) {
 		f := c.f
 		if c.combined {
 			sz, approx := effectiveSize(f.Filesize, f.FilesizeApprox)
-			label := fmt.Sprintf("%dp %s", f.Height, strings.ToUpper(f.Ext))
+			label := fmt.Sprintf("%dp %s", resHeight(f.Width, f.Height), strings.ToUpper(f.Ext))
 			if sz > 0 {
 				label += " " + fmtSize(sz, approx)
 			}
 			formats = append(formats, Format{
 				FormatID: f.FormatID, Label: label, Ext: f.Ext,
-				Height: f.Height, Filesize: sz, FilesizeApprox: approx,
+				Width: f.Width, Height: f.Height, Filesize: sz, FilesizeApprox: approx,
 				HasVideo: true, HasAudio: true,
 			})
 			continue
@@ -505,13 +515,13 @@ func ParseInfo(data []byte) (*VideoInfo, error) {
 			}
 		}
 
-		label := fmt.Sprintf("%dp %s", f.Height, strings.ToUpper(outExt))
+		label := fmt.Sprintf("%dp %s", resHeight(f.Width, f.Height), strings.ToUpper(outExt))
 		if sz > 0 {
 			label += " " + fmtSize(sz, approx)
 		}
 		formats = append(formats, Format{
 			FormatID: mergedID, Label: label, Ext: outExt,
-			Height: f.Height, Filesize: sz, FilesizeApprox: approx,
+			Width: f.Width, Height: f.Height, Filesize: sz, FilesizeApprox: approx,
 			HasVideo: true, HasAudio: len(bestAudio) > 0,
 		})
 	}

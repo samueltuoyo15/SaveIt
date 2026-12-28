@@ -113,6 +113,7 @@ func main() {
 		_, _ = w.Write([]byte(`{"status":"ok"}`))
 	})
 	mux.HandleFunc("/api/info", h.VideoInfo)
+	mux.HandleFunc("/api/preview", h.VideoPreview)
 	mux.HandleFunc("/api/stats", h.Stats)
 	mux.HandleFunc("/api/supporters", h.Supporters)
 	mux.HandleFunc("/api/download", h.StartDownload)
@@ -261,7 +262,7 @@ func requestLogger(next http.Handler) http.Handler {
 		sw := &statusWriter{ResponseWriter: w, status: http.StatusOK}
 		next.ServeHTTP(sw, r)
 
-		if r.URL.Path == "/health" || strings.HasPrefix(r.URL.Path, "/static/") || strings.HasPrefix(r.URL.Path, "/public/") {
+		if r.URL.Path == "/health" || r.URL.Path == "/api/preview" || strings.HasPrefix(r.URL.Path, "/static/") || strings.HasPrefix(r.URL.Path, "/public/") {
 			return
 		}
 

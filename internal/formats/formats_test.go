@@ -502,3 +502,70 @@ func TestParseInfoAudioConversions(t *testing.T) {
 		})
 	}
 }
+
+func TestPortraitVideoResolutionUsesShortEdge(t *testing.T) {
+	raw := map[string]any{
+		"id": "reel1", "title": "Vertical Reel",
+		"formats": []map[string]any{
+			{"format_id": "v1080", "ext": "mp4", "protocol": "https", "width": 1080, "height": 1920, "vcodec": "avc1", "acodec": "mp4a"},
+			{"format_id": "v720", "ext": "mp4", "protocol": "https", "width": 720, "height": 1280, "vcodec": "avc1", "acodec": "mp4a"},
+		},
+	}
+	data, _ := json.Marshal(raw)
+	info, err := ParseInfo(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(info.Formats) < 2 {
+		t.Fatalf("expected 2 formats, got %+v", info.Formats)
+	}
+	if info.Formats[0].Label != "1080p MP4" || info.Formats[0].Width != 1080 || info.Formats[0].Height != 1920 {
+		t.Errorf("portrait 1080x1920 got %+v, want Label='1080p MP4' Width=1080 Height=1920", info.Formats[0])
+	}
+	if info.Formats[1].Label != "720p MP4" {
+		t.Errorf("portrait 720x1280 got label %q, want '720p MP4'", info.Formats[1].Label)
+	}
+}
+
+func TestPickPreviewStreamPrefersPlayableH264WithAudio(t *testing.T) {
+	tiktokRaw, _ := json.Marshal(map[string]any{
+		"id": "tt1",
+		"formats": []map[string]any{
+			{
+				"format_id": "h264_540p", "ext": "mp4", "protocol": "https",
+				"width": 576, "height": 1024, "vcodec": "h264", "acodec": "aac",
+				"url":          "https://cdn.example/h264.mp4",
+				"http_headers": map[string]string{"Referer": "https://www.tiktok.com/", "User-Agent": "TestUA"},
+				"cookies":      `ttwid=abc; Domain=.tiktok.com; Path=/; Secure; tt_chain_token="xyz"; Expires=1999999999`,
+			},
+			{
+				"format_id": "bytevc1_1080p", "ext": "mp4", "protocol": "https",
+				"width": 1080, "height": 1920, "vcodec": "h265", "acodec": "aac",
+				"url": "https://cdn.example/hevc.mp4",
+			},
+		},
+	})
+	ps := PickPreviewStream(tiktokRaw)
+	if ps == nil || ps.URL != "https://cdn.example/h264.mp4" {
+		t.Fatalf("expected H.264 preview stream, got %+v", ps)
+	}
+	if got := ps.Headers["Cookie"]; got != `ttwid=abc; tt_chain_token="xyz"` {
+		t.Errorf("Cookie header = %q, want cleaned cookies", got)
+	}
+	if ps.Headers["Referer"] != "https://www.tiktok.com/" {
+		t.Errorf("Referer = %q", ps.Headers["Referer"])
+	}
+
+	igRaw, _ := json.Marshal(map[string]any{
+		"id": "ig1",
+		"formats": []map[string]any{
+			{"format_id": "dash-a", "ext": "m4a", "protocol": "https", "vcodec": "none", "acodec": "mp4a.40.5", "url": "https://cdn.example/a.m4a"},
+			{"format_id": "1", "ext": "mp4", "protocol": "https", "url": "https://cdn.example/prog.mp4"},
+			{"format_id": "dash-v", "ext": "mp4", "protocol": "https", "width": 1080, "height": 1920, "vcodec": "vp09.00", "acodec": "none", "url": "https://cdn.example/v.mp4"},
+		},
+	})
+	igPS := PickPreviewStream(igRaw)
+	if igPS == nil || igPS.URL != "https://cdn.example/prog.mp4" {
+		t.Fatalf("expected progressive MP4 with audio over video-only VP9 DASH, got %+v", igPS)
+	}
+}

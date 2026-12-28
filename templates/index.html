@@ -30,7 +30,7 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="SaveIt" />
-    <link rel="stylesheet" href="/static/style.css?v=23" />
+    <link rel="stylesheet" href="/static/style.css?v=24" />
     <style>
         .input-inner {
             display: flex;
@@ -567,17 +567,23 @@
             thumbVid.style.display = 'none';
             thumbVid.src = '';
 
+            const mediaURL = info.url || originalURL;
+            const previewFallback = !extractYouTubeID(mediaURL) ? '/api/preview?url=' + encodeURIComponent(mediaURL) : '';
             if (info.thumbnail) {
                 thumbImg.src = info.thumbnail;
                 thumbImg.onerror = () => {
                     thumbImg.style.display = 'none';
-                    thumbVid.src = info.url || originalURL;
-                    thumbVid.style.display = 'block';
+                    if (previewFallback) {
+                        thumbVid.src = previewFallback;
+                        thumbVid.style.display = 'block';
+                    }
                 };
+            } else if (previewFallback) {
+                thumbImg.style.display = 'none';
+                thumbVid.src = previewFallback;
+                thumbVid.style.display = 'block';
             } else {
                 thumbImg.style.display = 'none';
-                thumbVid.src = info.url || originalURL;
-                thumbVid.style.display = 'block';
             }
 
             document.getElementById('video-title').textContent = info.title || 'Untitled';
@@ -628,6 +634,12 @@
         let currentKind = 'video';
         const isIOS = /iPhone|iPod|iPad/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 
+        function effectiveHeight(fmt) {
+            const w = fmt.width || 0;
+            const h = fmt.height || 0;
+            return (w > 0 && h > 0 && w < h) ? w : h;
+        }
+
         function friendlyQuality(fmt) {
             if (fmt.has_photo) {
                 if (fmt.format_id === 'photo-all-zip') {
@@ -641,7 +653,7 @@
                 return { name, hint };
             }
             if (fmt.has_video) {
-                const h = fmt.height || 0;
+                const h = effectiveHeight(fmt);
                 let name = 'Video';
                 if (h >= 2160) name = '4K';
                 else if (h >= 1440) name = '2K';
@@ -698,6 +710,8 @@
         let clipPreviewOpen = false;
         let ytIframeVideoID = null;
         let ytCurrentTime = 0;
+        let nativePreviewURL = null;
+        let nativeCurrentTime = 0;
         let clipLoopStart = 0;
         let clipLoopEnd = 0;
         let clipLoopActive = false;
@@ -754,11 +768,21 @@
         }
 
         function seekClipPreview(sec, autoPlay, immediate) {
-            if (!clipPreviewOpen || !ytIframeVideoID) return;
+            if (!clipPreviewOpen) return;
+            const nativeVid = document.getElementById('clip-native-video');
+            if (!ytIframeVideoID && !nativeVid) return;
             const run = () => {
                 stopClipPlayWatcher();
-                sendYTCommand('seekTo', [sec, true]);
-                if (autoPlay) sendYTCommand('playVideo');
+                if (ytIframeVideoID) {
+                    sendYTCommand('seekTo', [sec, true]);
+                    if (autoPlay) sendYTCommand('playVideo');
+                } else if (nativeVid) {
+                    try {
+                        nativeVid.currentTime = sec;
+                        nativeCurrentTime = sec;
+                    } catch (_) { }
+                    if (autoPlay) nativeVid.play().catch(() => { });
+                }
             };
             if (immediate) {
                 clearTimeout(clipSeekTimer);
@@ -789,6 +813,14 @@
             clipPreviewOpen = false;
             ytIframeVideoID = null;
             ytCurrentTime = 0;
+            nativePreviewURL = null;
+            nativeCurrentTime = 0;
+            const nativeVid = document.getElementById('clip-native-video');
+            if (nativeVid) {
+                nativeVid.pause();
+                nativeVid.removeAttribute('src');
+                nativeVid.load();
+            }
             const preview = document.getElementById('clip-preview');
             const thumbWrap = document.querySelector('.thumb-wrap');
             const btn = document.getElementById('clip-preview-btn');
@@ -831,7 +863,7 @@
                 timeline.hidden = true;
             }
             const btn = document.getElementById('clip-preview-btn');
-            if (btn) btn.hidden = !extractYouTubeID(videoURL);
+            if (btn) btn.hidden = !videoURL;
             setClipHint('', false);
         }
 
@@ -926,7 +958,8 @@
         function startClipEndWatcher(startSec, endSec) {
             clipLoopStart = startSec;
             clipLoopEnd = endSec;
-            clipLoopActive = clipPreviewOpen && Boolean(ytIframeVideoID) && endSec > startSec;
+            const hasPlayer = Boolean(ytIframeVideoID || document.getElementById('clip-native-video'));
+            clipLoopActive = clipPreviewOpen && hasPlayer && endSec > startSec;
         }
 
         function playClipSegment() {
@@ -987,9 +1020,9 @@
             const gifRow = document.getElementById('clip-gif-row');
             if (gifRow) gifRow.hidden = !(active && currentKind === 'video');
             inputs.hidden = !enabled.checked;
+            const mediaURL = (currentInfo && currentInfo.url) || document.getElementById('urlInput').value.trim();
             if (previewBtn) {
-                const ytID = currentInfo && extractYouTubeID(currentInfo.url || '');
-                previewBtn.hidden = !(active && ytID);
+                previewBtn.hidden = !(active && mediaURL);
             }
             if (!enabled.checked) {
                 setClipHint('', false);
@@ -1005,7 +1038,7 @@
                     syncClipTimeline(0, defEnd, duration);
                 }
                 setClipHint(defaultClipHint(), false);
-                if (fromToggle && currentInfo && extractYouTubeID(currentInfo.url || '')) {
+                if (fromToggle && mediaURL) {
                     toggleClipPreview(true);
                 }
             }
@@ -1026,48 +1059,130 @@
             if (!clipPreviewOpen) {
                 stopClipPlayWatcher();
                 sendYTCommand('pauseVideo');
+                const nativeVid = document.getElementById('clip-native-video');
+                if (nativeVid) nativeVid.pause();
                 return;
             }
-            const ytID = currentInfo && extractYouTubeID(currentInfo.url || '');
-            if (!ytID) return;
+            const mediaURL = (currentInfo && currentInfo.url) || document.getElementById('urlInput').value.trim();
+            if (!mediaURL) return;
             const state = readClip();
             const start = state.ok && state.clip ? state.clip.start : 0;
             const end = state.ok && state.clip ? state.clip.end : 0;
-            if (ytIframeVideoID === ytID && document.getElementById('clip-yt-iframe')) {
+            const ytID = extractYouTubeID(mediaURL);
+
+            if (ytID) {
+                if (ytIframeVideoID === ytID && document.getElementById('clip-yt-iframe')) {
+                    playClipSegment();
+                    return;
+                }
+                const wrap = document.querySelector('.clip-player-wrap');
+                if (!wrap) return;
+                nativePreviewURL = null;
+                ytIframeVideoID = ytID;
+                ytCurrentTime = start;
+                const params = new URLSearchParams({
+                    enablejsapi: '1',
+                    autoplay: '1',
+                    mute: '1',
+                    playsinline: '1',
+                    rel: '0',
+                    start: String(start),
+                    origin: window.location.origin,
+                });
+                const frame = document.createElement('iframe');
+                frame.id = 'clip-yt-iframe';
+                frame.src = 'https://www.youtube.com/embed/' + encodeURIComponent(ytID) + '?' + params.toString();
+                frame.allow = 'autoplay; encrypted-media; picture-in-picture';
+                frame.allowFullscreen = true;
+                frame.title = 'Clip preview';
+                frame.addEventListener('load', () => {
+                    subscribeYTFrame(frame);
+                    setTimeout(() => subscribeYTFrame(frame), 500);
+                    if (end > start) startClipEndWatcher(start, end);
+                });
+                wrap.innerHTML = '';
+                wrap.appendChild(frame);
+                return;
+            }
+
+            if (nativePreviewURL === mediaURL && document.getElementById('clip-native-video')) {
                 playClipSegment();
                 return;
             }
             const wrap = document.querySelector('.clip-player-wrap');
             if (!wrap) return;
-            ytIframeVideoID = ytID;
-            ytCurrentTime = start;
-            const params = new URLSearchParams({
-                enablejsapi: '1',
-                autoplay: '1',
-                mute: '1',
-                playsinline: '1',
-                rel: '0',
-                start: String(start),
-                origin: window.location.origin,
+            ytIframeVideoID = null;
+            nativePreviewURL = mediaURL;
+            nativeCurrentTime = start;
+
+            const vid = document.createElement('video');
+            vid.id = 'clip-native-video';
+            vid.controls = true;
+            vid.playsInline = true;
+            vid.muted = true;
+            vid.preload = 'metadata';
+            vid.src = '/api/preview?url=' + encodeURIComponent(mediaURL);
+            vid.addEventListener('loadedmetadata', () => {
+                const detectedDur = Math.round(vid.duration || 0);
+                if (currentInfo && !(currentInfo.duration > 0) && detectedDur > 1) {
+                    currentInfo.duration = detectedDur;
+                    const authorEl = document.getElementById('video-author');
+                    if (authorEl) {
+                        const base = currentInfo.author ? 'by ' + currentInfo.author : '';
+                        authorEl.textContent = (base ? base + ' · ' : '') + formatClock(detectedDur);
+                    }
+                    const timeline = document.getElementById('clip-timeline');
+                    const rStart = document.getElementById('clip-range-start');
+                    const rEnd = document.getElementById('clip-range-end');
+                    const maxLabel = document.getElementById('clip-max-label');
+                    const sEl = document.getElementById('clip-start');
+                    const eEl = document.getElementById('clip-end');
+                    const defEnd = Math.min(30, detectedDur);
+                    if (timeline && rStart && rEnd) {
+                        timeline.hidden = false;
+                        rStart.max = String(detectedDur);
+                        rEnd.max = String(detectedDur);
+                        if (maxLabel) maxLabel.textContent = formatClock(detectedDur);
+                    }
+                    if (sEl && !sEl.value.trim()) sEl.value = '0:00';
+                    if (eEl && !eEl.value.trim()) eEl.value = formatClock(defEnd);
+                    syncClipTimeline(0, defEnd, detectedDur);
+                    updateClipSizes();
+                    setClipHint(defaultClipHint(), false);
+                }
+                const cur = readClip();
+                const s = cur.ok && cur.clip ? cur.clip.start : 0;
+                const e = cur.ok && cur.clip ? cur.clip.end : 0;
+                if (s > 0 && s < (vid.duration || Infinity)) {
+                    try { vid.currentTime = s; } catch (_) { }
+                }
+                if (e > s) startClipEndWatcher(s, e);
+                vid.play().catch(() => { });
             });
-            const frame = document.createElement('iframe');
-            frame.id = 'clip-yt-iframe';
-            frame.src = 'https://www.youtube.com/embed/' + encodeURIComponent(ytID) + '?' + params.toString();
-            frame.allow = 'autoplay; encrypted-media; picture-in-picture';
-            frame.allowFullscreen = true;
-            frame.title = 'Clip preview';
-            frame.addEventListener('load', () => {
-                subscribeYTFrame(frame);
-                setTimeout(() => subscribeYTFrame(frame), 500);
-                if (end > start) startClipEndWatcher(start, end);
+            vid.addEventListener('timeupdate', () => {
+                nativeCurrentTime = vid.currentTime || 0;
+                if (clipPreviewOpen && clipLoopActive && clipLoopEnd > clipLoopStart && nativeCurrentTime >= clipLoopEnd) {
+                    vid.currentTime = clipLoopStart;
+                    vid.play().catch(() => { });
+                }
+            });
+            vid.addEventListener('pause', () => {
+                clipLoopActive = false;
+            });
+            vid.addEventListener('error', () => {
+                if (nativePreviewURL === mediaURL) {
+                    wrap.innerHTML = '<div class="clip-preview-fallback">Preview unavailable for this link. You can still enter start and end times below.</div>';
+                }
             });
             wrap.innerHTML = '';
-            wrap.appendChild(frame);
+            wrap.appendChild(vid);
         }
 
         function markClipFromPlayer(which) {
-            if (!ytIframeVideoID) return;
-            const sec = Math.max(0, Math.floor(ytCurrentTime));
+            const nativeVid = document.getElementById('clip-native-video');
+            if (!ytIframeVideoID && !nativeVid) return;
+            const rawSec = ytIframeVideoID ? ytCurrentTime : (nativeVid.currentTime || nativeCurrentTime || 0);
+            const sec = Math.max(0, Math.floor(rawSec));
             const el = document.getElementById(which === 'start' ? 'clip-start' : 'clip-end');
             if (el) {
                 el.value = formatClock(sec);
@@ -1185,9 +1300,12 @@
             });
 
             let defaultIdx = 0;
-            if (currentKind === 'video' && isIOS) {
-                const iosSafe = list.findIndex(f => (f.height || 0) > 0 && f.height <= 1080);
-                if (iosSafe >= 0) defaultIdx = iosSafe;
+            if (currentKind === 'video') {
+                const hdDefault = list.findIndex(f => {
+                    const h = effectiveHeight(f);
+                    return h > 0 && h <= 1080;
+                });
+                if (hdDefault >= 0) defaultIdx = hdDefault;
             }
 
             list.forEach((fmt, i) => {

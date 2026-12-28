@@ -255,6 +255,18 @@ func FetchInfo(ctx context.Context, videoURL string) ([]byte, error) {
 		}
 		log.Printf("[yt-dlp] proxy info attempt %d/%d failed (%v), retrying with fresh IP", attempt, maxProxyAttempts, err)
 	}
+	// If a non-YouTube lookup failed on the rotating proxy (e.g. quota exhausted / 401),
+	// try the static proxy as a last resort before failing the request.
+	if !IsYouTubeURL(videoURL) && staticBase != "" && staticBase != rotBase && ctx.Err() == nil && !IsTerminalErr(err) {
+		log.Printf("[yt-dlp] rotating proxy info failed (%v), falling back to static proxy", err)
+		staticCtx, staticCancel := context.WithTimeout(ctx, 16*time.Second)
+		out, staticErr := execFetchInfo(staticCtx, videoURL, StickyProxyURL(staticBase))
+		staticCancel()
+		if staticErr == nil && len(out) > 0 {
+			return out, nil
+		}
+		err = staticErr
+	}
 	return nil, err
 }
 
@@ -294,6 +306,13 @@ func DownloadArgs(o DownloadOpts) []string {
 	}
 	if o.Section != "" {
 		args = append(args, "--download-sections", o.Section)
+		if o.AudioFormat == "" {
+			ffOut := "ffmpeg_o:-avoid_negative_ts make_zero"
+			if o.FormatID != "249" && o.FormatID != "250" && o.FormatID != "251" {
+				ffOut += " -movflags +faststart"
+			}
+			args = append(args, "--downloader-args", ffOut)
+		}
 	}
 	if o.AudioFormat != "" {
 		args = append(args, "--extract-audio", "--audio-format", o.AudioFormat, "--audio-quality", "0")
